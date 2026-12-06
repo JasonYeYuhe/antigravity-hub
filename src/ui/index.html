@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Antigravity Good UI</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <div>
+          <h1>Antigravity Good UI</h1>
+          <p class="subtitle" id="subtitle">Clean Context &amp; Token Dashboard</p>
+        </div>
+      </div>
+      <div class="controls">
+        <span class="live-badge" id="liveBadge">LIVE</span>
+        <button class="btn" id="langBtn" type="button">EN / 中文</button>
+        <button class="btn" id="themeBtn" type="button">Theme</button>
+        <button class="btn btn-primary" id="refreshBtn" type="button">Refresh</button>
+      </div>
+    </header>
+
+    <main class="grid">
+      <!-- Active / Selected Session Context Meter -->
+      <section class="card span-2" id="contextCard">
+        <div class="card-head">
+          <div>
+            <h2 data-i18n="activeContext">Active Session Context</h2>
+            <p class="muted" id="sessionTitle">—</p>
+          </div>
+          <select id="sessionSelect" class="select" aria-label="Select session"></select>
+        </div>
+        <div class="meter-row">
+          <div class="meter-bar-wrap">
+            <div class="meter-bar" id="contextBar" style="width: 0%"></div>
+          </div>
+          <div class="meter-pct" id="contextPct">0.0%</div>
+        </div>
+        <div class="stats-row" id="contextMeta"></div>
+        <div class="turn-spark" id="turnSpark"></div>
+      </section>
+
+      <!-- Usage Summary Cards -->
+      <section class="card">
+        <div class="card-head">
+          <h2 data-i18n="todayUsage">Today</h2>
+          <span class="tag" id="todayTurns">0 turns</span>
+        </div>
+        <div class="big-num" id="todayTokens">0</div>
+        <div class="muted" id="todayCost">$0.0000</div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2 data-i18n="monthUsage">This Month</h2>
+          <span class="tag" id="monthTurns">0 turns</span>
+        </div>
+        <div class="big-num" id="monthTokens">0</div>
+        <div class="muted" id="monthCost">$0.0000</div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2 data-i18n="allUsage">All Time</h2>
+          <span class="tag" id="allTurns">0 turns</span>
+        </div>
+        <div class="big-num" id="allTokens">0</div>
+        <div class="muted" id="allCost">$0.0000 · Saved $0.0000</div>
+      </section>
+
+      <!-- Activity Heatmap -->
+      <section class="card span-3">
+        <div class="card-head">
+          <h2 data-i18n="heatmapTitle">Activity Heatmap (20 Weeks)</h2>
+          <span class="muted" id="heatmapRange">—</span>
+        </div>
+        <div class="heatmap" id="heatmap"></div>
+      </section>
+
+      <!-- Model Breakdown -->
+      <section class="card span-1">
+        <div class="card-head">
+          <h2 data-i18n="modelBreakdown">Models</h2>
+        </div>
+        <div class="table-wrap">
+          <table class="table" id="modelsTable">
+            <thead>
+              <tr>
+                <th data-i18n="colModel">Model</th>
+                <th data-i18n="colTurns">Turns</th>
+                <th data-i18n="colCache">Cache</th>
+                <th data-i18n="colCost">Cost</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Recent Requests -->
+      <section class="card span-2">
+        <div class="card-head">
+          <h2 data-i18n="recentRequests">Recent Model Calls</h2>
+        </div>
+        <div class="table-wrap">
+          <table class="table" id="requestsTable">
+            <thead>
+              <tr>
+                <th data-i18n="colTime">Time</th>
+                <th data-i18n="colSession">Session</th>
+                <th data-i18n="colModel">Model</th>
+                <th data-i18n="colContext">Context</th>
+                <th data-i18n="colOutput">Output</th>
+                <th data-i18n="colCost">Cost</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

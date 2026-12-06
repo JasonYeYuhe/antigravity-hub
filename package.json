@@ -1,0 +1,28 @@
+{
+  "name": "antigravity-good-ui",
+  "version": "0.1.0",
+  "description": "Clean, lightweight context, token & cost dashboard for Google Antigravity (macOS-first, cross-platform)",
+  "main": "bin/cli.js",
+  "bin": {
+    "antigravity-good-ui": "./bin/cli.js",
+    "agy-ui": "./bin/cli.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node bin/cli.js serve",
+    "live": "node bin/cli.js live",
+    "check": "node bin/cli.js check",
+    "test": "node --test test/*.test.js"
+  },
+  "keywords": [
+    "antigravity",
+    "google-antigravity",
+    "context-viewer",
+    "token-tracker",
+    "macos",
+    "dashboard"
+  ],
+  "license": "MIT"
+}
