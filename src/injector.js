@@ -15,7 +15,7 @@ function buildFloatingPillScript(apiBaseUrl) {
 
     const host = document.createElement('div');
     host.id = HOST_ID;
-    host.style.cssText = 'position:fixed;right:18px;bottom:92px;z-index:2147483647;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,sans-serif;';
+    host.style.cssText = 'position:fixed;right:20px;bottom:112px;z-index:2147483647;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,sans-serif;';
     const shadow = host.attachShadow({ mode: 'open' });
 
     shadow.innerHTML = \`
