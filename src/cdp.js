@@ -35,7 +35,7 @@ function isAntigravityPageTarget(target) {
   if (!target || target.type !== 'page' || !target.webSocketDebuggerUrl) return false;
   const url = String(target.url || '');
   const title = String(target.title || '');
-  if (url.startsWith('devtools://')) return false;
+  if (url.startsWith('devtools://') || url.startsWith('data:') || url.startsWith('about:')) return false;
   if (title.toLowerCase().includes('antigravity') || url.includes('workbench') || url.includes('index.html')) {
     return true;
   }
