@@ -13,6 +13,9 @@
   "scripts": {
     "start": "node bin/cli.js serve",
     "live": "node bin/cli.js live",
+    "watch": "node bin/cli.js watch",
+    "autostart:enable": "node bin/cli.js autostart enable",
+    "autostart:disable": "node bin/cli.js autostart disable",
     "check": "node bin/cli.js check",
     "test": "node --test test/*.test.js"
   },

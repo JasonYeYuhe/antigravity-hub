@@ -5,8 +5,8 @@
  * Used purely for local cost estimation and context meter percentages.
  */
 const MODEL_SPECS = [
-  { match: /gemini[-_ ]?(4|3\.5|3)[-_ ]?pro|hydrogen/i, label: 'Gemini Pro', contextWindow: 1000000, input: 1.25, cacheRead: 0.3125, output: 10.0 },
-  { match: /gemini[-_ ]?(4|3\.5|3)[-_ ]?flash/i, label: 'Gemini Flash', contextWindow: 1000000, input: 0.15, cacheRead: 0.0375, output: 0.6 },
+  { match: /gemini[-_ ]?(4|3\.5|3)[-_ ]?pro|hydrogen|neon/i, label: 'Gemini Pro', contextWindow: 1000000, input: 1.25, cacheRead: 0.3125, output: 10.0 },
+  { match: /gemini[-_ ]?(4|3\.8|3\.5|3)[-_ ]?flash/i, label: 'Gemini Flash', contextWindow: 1000000, input: 0.15, cacheRead: 0.0375, output: 0.6 },
   { match: /gemini[-_ ]?2\.5[-_ ]?pro/i, label: 'Gemini 2.5 Pro', contextWindow: 1000000, input: 1.25, cacheRead: 0.3125, output: 10.0 },
   { match: /gemini[-_ ]?2\.5[-_ ]?flash/i, label: 'Gemini 2.5 Flash', contextWindow: 1000000, input: 0.15, cacheRead: 0.0375, output: 0.6 },
   { match: /claude.*opus/i, label: 'Claude Opus', contextWindow: 200000, input: 15.0, cacheRead: 1.5, output: 75.0 },

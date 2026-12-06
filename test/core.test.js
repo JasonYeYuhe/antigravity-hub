@@ -11,6 +11,8 @@ const { estimateCallCost, getContextWindowForModel } = require('../src/pricing')
 const { collectSnapshot } = require('../src/collector');
 const { createDashboardServer } = require('../src/server');
 const { buildFloatingPillScript } = require('../src/injector');
+const { analyzeSessionCache } = require('../src/cache-advisor');
+const { enableAutostart, disableAutostart, getAutostartStatus } = require('../src/autostart');
 
 test('platform resolves cross-platform paths and launch commands', () => {
   assert.equal(getAppDataDir({ ANTIGRAVITY_DATA_DIR: '/tmp/custom-agy' }), path.resolve('/tmp/custom-agy'));
@@ -105,5 +107,44 @@ test('injector builds Shadow DOM pill and expandable drawer script', () => {
   assert.ok(script.includes('ag-good-ui-pill-host'));
   assert.ok(script.includes('attachShadow'));
   assert.ok(script.includes('drawer'));
+  assert.ok(script.includes('dCacheState'));
   assert.ok(script.includes('http://127.0.0.1:3789'));
+});
+
+test('cache advisor computes TTL warmth and detects model switches', () => {
+  const now = Date.now();
+  const health = analyzeSessionCache(
+    {
+      contextPct: 70,
+      cacheHitRate: 45,
+      turns: [
+        { timestampMs: now - 120_000, model: 'gemini-4-hydrogen-medium', contextTokens: 50000, cacheReadTokens: 40000 },
+        { timestampMs: now - 260_000, model: 'gemini-4-neon-medium', contextTokens: 60000, cacheReadTokens: 5000 }
+      ]
+    },
+    now
+  );
+  assert.equal(health.state, 'cooling');
+  assert.equal(health.modelSwitches, 1);
+  assert.equal(health.cacheDrops, 1);
+  assert.ok(health.tips.some((t) => t.id === 'model_switch'));
+  assert.ok(health.tips.some((t) => t.id === 'high_context'));
+});
+
+test('autostart creates and removes config cleanly on macOS/Windows/Linux (dryRun)', () => {
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-autostart-'));
+  try {
+    for (const platform of ['darwin', 'win32', 'linux']) {
+      const enabled = enableAutostart({ platform, homeDir: tmpHome, dryRun: true, port: 3789 });
+      assert.equal(enabled.enabled, true);
+      assert.ok(fs.existsSync(enabled.configPath));
+      assert.equal(getAutostartStatus({ platform, homeDir: tmpHome }).enabled, true);
+
+      const disabled = disableAutostart({ platform, homeDir: tmpHome, dryRun: true });
+      assert.equal(disabled.enabled, false);
+      assert.equal(fs.existsSync(enabled.configPath), false);
+    }
+  } finally {
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
 });

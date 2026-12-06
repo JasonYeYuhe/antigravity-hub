@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { getBrainDir } = require('./platform');
 const { getContextWindowForModel, estimateCallCost } = require('./pricing');
+const { analyzeSessionCache } = require('./cache-advisor');
 
 function toDateKey(isoOrMs) {
   const d = new Date(isoOrMs);
@@ -59,7 +60,7 @@ function parseTranscriptFile(filePath, conversationId) {
       continue;
     }
 
-    if (!title && entry.source === 'user' && entry.content) {
+    if (!title && String(entry.source || '').toLowerCase() === 'user' && entry.content) {
       title = extractTitleFromContent(entry.content);
     }
 
@@ -74,7 +75,7 @@ function parseTranscriptFile(filePath, conversationId) {
       typeof entry.output_tokens === 'number';
 
     if (hasTokens || entry.model) {
-      const model = String(entry.model || primaryModel || 'unknown');
+      const model = String(entry.model || primaryModel || 'legacy-unrecorded');
       if (entry.model) primaryModel = String(entry.model);
 
       const inputTokens = Number(entry.input_tokens) || 0;
@@ -118,7 +119,7 @@ function parseTranscriptFile(filePath, conversationId) {
     title: title || conversationId.slice(0, 8),
     updatedAt: new Date(latestTimestamp).toISOString(),
     updatedAtMs: latestTimestamp,
-    primaryModel: primaryModel || 'unknown',
+    primaryModel: primaryModel || 'legacy-unrecorded',
     contextWindow,
     latestContextTokens,
     contextPct,
@@ -187,7 +188,7 @@ function collectSnapshot(options = {}) {
         b.turns += 1;
       }
 
-      const mKey = turn.model || 'unknown';
+      const mKey = turn.model || 'legacy-unrecorded';
       if (!modelMap.has(mKey)) {
         modelMap.set(mKey, {
           model: mKey,
@@ -240,11 +241,19 @@ function collectSnapshot(options = {}) {
 
   const heatmap = Array.from(dailyMap.values()).sort((a, b) => a.date.localeCompare(b.date));
 
+  const activeSession = sessions[0]
+    ? {
+        ...sessions[0],
+        cacheHealth: analyzeSessionCache(sessions[0], now),
+        turns: sessions[0].turns.slice(-40)
+      }
+    : null;
+
   return {
     generatedAt: new Date(now).toISOString(),
     brainDir,
     sessionCount: sessions.length,
-    activeSession: sessions[0] ? { ...sessions[0], turns: sessions[0].turns.slice(-40) } : null,
+    activeSession,
     sessions: sessions.map(({ turns, ...rest }) => rest),
     summary: {
       all: { ...summary.all, costUsd: Number(summary.all.costUsd.toFixed(4)), savedUsd: Number(summary.all.savedUsd.toFixed(4)) },

@@ -7,9 +7,11 @@ const { discoverCdpTargets } = require('../src/cdp');
 const { collectSnapshot } = require('../src/collector');
 const { createDashboardServer } = require('../src/server');
 const { injectLivePill } = require('../src/injector');
+const { startWatchDaemon } = require('../src/watcher');
+const { enableAutostart, disableAutostart, getAutostartStatus } = require('../src/autostart');
 
 function parseFlags(args) {
-  const flags = {};
+  const flags = { positional: [] };
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--open') flags.open = true;
@@ -17,6 +19,8 @@ function parseFlags(args) {
       flags.port = Number(args[++i]);
     } else if (arg.startsWith('--port=')) {
       flags.port = Number(arg.slice('--port='.length));
+    } else if (!arg.startsWith('-')) {
+      flags.positional.push(arg);
     }
   }
   return flags;
@@ -26,10 +30,13 @@ function printHelp() {
   console.log(`antigravity-good-ui (agy-ui)
 
 Usage:
-  agy-ui check                 Check OS paths, Antigravity client, and CDP status
-  agy-ui summary               Print token, context & cost summary in terminal
-  agy-ui serve [--port 3789]   Start the local Web Dashboard (--open to launch browser)
-  agy-ui live  [--port 3789]   Start server + inject floating Context Pill via CDP
+  agy-ui check                      Check OS paths, Antigravity client, CDP & autostart status
+  agy-ui summary                    Print token, context, cache & cost summary in terminal
+  agy-ui serve [--port 3789]        Start the local Web Dashboard (--open to launch browser)
+  agy-ui live  [--port 3789]        Start server + one-shot CDP pill injection
+  agy-ui watch [--port 3789]        Daemon: keep watching & auto re-injecting on restart/reload
+  agy-ui autostart enable|disable|status
+                                    Manage login autostart (macOS LaunchAgent / Win / Linux)
 `);
 }
 
@@ -39,6 +46,7 @@ async function cmdCheck() {
   const clients = detectInstalledClients();
   const cdpTargets = await discoverCdpTargets();
   const snapshot = collectSnapshot({ brainDir });
+  const autostart = getAutostartStatus();
 
   console.log(JSON.stringify({
     platform: process.platform,
@@ -47,6 +55,7 @@ async function cmdCheck() {
     brainDirExists: fs.existsSync(brainDir),
     sessionCount: snapshot.sessionCount,
     installedClients: clients,
+    autostart,
     cdpTargets: cdpTargets.map((t) => ({ port: t.port, title: t.title, url: t.url }))
   }, null, 2));
 }
@@ -58,6 +67,9 @@ function cmdSummary() {
   if (active) {
     console.log(`Active:   ${active.title} (${active.primaryModel})`);
     console.log(`Context:  ${active.contextPct}% (${active.latestContextTokens.toLocaleString()} / ${active.contextWindow.toLocaleString()})`);
+    if (active.cacheHealth) {
+      console.log(`Cache:    ${active.cacheHealth.state.toUpperCase()} (TTL ${active.cacheHealth.ttlRemainingSec}s · Hit ${active.cacheHealth.hitRate}%)`);
+    }
   }
   console.log(`Today:    ${(snap.summary.today.inputTokens + snap.summary.today.cacheReadTokens + snap.summary.today.outputTokens).toLocaleString()} tokens ($${snap.summary.today.costUsd.toFixed(4)})`);
   console.log(`Month:    ${(snap.summary.month.inputTokens + snap.summary.month.cacheReadTokens + snap.summary.month.outputTokens).toLocaleString()} tokens ($${snap.summary.month.costUsd.toFixed(4)})`);
@@ -89,6 +101,25 @@ async function cmdServe(flags, withLiveInject = false) {
   }
 }
 
+async function cmdWatch(flags) {
+  await startWatchDaemon({ port: flags.port ?? 3789 });
+}
+
+function cmdAutostart(flags) {
+  const sub = flags.positional[0] || 'status';
+  if (sub === 'enable') {
+    const res = enableAutostart({ port: flags.port ?? 3789 });
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+  if (sub === 'disable') {
+    const res = disableAutostart();
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+  console.log(JSON.stringify(getAutostartStatus(), null, 2));
+}
+
 async function main() {
   const [cmd = 'help', ...rest] = process.argv.slice(2);
   const flags = parseFlags(rest);
@@ -97,6 +128,8 @@ async function main() {
   if (cmd === 'summary') return cmdSummary();
   if (cmd === 'serve') return cmdServe(flags, false);
   if (cmd === 'live') return cmdServe(flags, true);
+  if (cmd === 'watch') return cmdWatch(flags);
+  if (cmd === 'autostart') return cmdAutostart(flags);
   printHelp();
 }
 

@@ -57,6 +57,13 @@ function fmtUsd(n) {
   return '$' + (Number(n) || 0).toFixed(4);
 }
 
+function fmtModel(name) {
+  if (!name || name === 'legacy-unrecorded' || name === 'unknown') {
+    return lang === 'zh' ? '旧版未记录模型' : 'Legacy (unrecorded)';
+  }
+  return name;
+}
+
 function applyI18n() {
   const dict = I18N[lang] || I18N.en;
   document.getElementById('subtitle').textContent = dict.subtitle;
@@ -82,7 +89,7 @@ function renderSessionContext(session) {
     return;
   }
 
-  titleEl.textContent = `${session.title} · ${session.primaryModel}`;
+  titleEl.textContent = `${session.title} · ${fmtModel(session.primaryModel)}`;
   const pct = Math.min(100, Number(session.contextPct) || 0);
   barEl.style.width = pct + '%';
   barEl.className = 'meter-bar' + (pct >= 85 ? ' crit' : pct >= 60 ? ' warn' : '');
@@ -177,7 +184,7 @@ function renderSnapshot(data) {
   modelsBody.innerHTML = (data.models || [])
     .map(
       (mod) => `<tr>
-        <td class="truncate" title="${mod.model}">${mod.model}</td>
+        <td class="truncate" title="${fmtModel(mod.model)}">${fmtModel(mod.model)}</td>
         <td>${mod.turns}</td>
         <td>${mod.cacheHitRate}%</td>
         <td>${fmtUsd(mod.costUsd)}</td>
@@ -192,7 +199,7 @@ function renderSnapshot(data) {
       (r) => `<tr>
         <td>${String(r.createdAt || '').slice(11, 19)}</td>
         <td class="truncate" title="${r.sessionTitle}">${r.sessionTitle}</td>
-        <td class="truncate" title="${r.model}">${r.model}</td>
+        <td class="truncate" title="${fmtModel(r.model)}">${fmtModel(r.model)}</td>
         <td>${fmtNum(r.contextTokens)}</td>
         <td>${fmtNum(r.outputTokens)}</td>
         <td>${fmtUsd(r.costUsd)}</td>

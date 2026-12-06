@@ -25,8 +25,13 @@ node bin/cli.js summary
 # 3. Start the Web Dashboard and open it in your browser
 node bin/cli.js serve --open
 
-# 4. (Optional) Start server + inject floating Context Pill into Antigravity via CDP
-node bin/cli.js live
+# 4. (Optional) Start continuous watch daemon (auto re-injects on restart/reload)
+node bin/cli.js watch
+
+# 5. Enable login autostart (macOS LaunchAgent / Windows Startup / Linux systemd)
+node bin/cli.js autostart enable
+node bin/cli.js autostart status
+node bin/cli.js autostart disable
 ```
 
 On macOS, to enable CDP live injection without modifying the app bundle:
