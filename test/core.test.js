@@ -22,6 +22,7 @@ const { buildFloatingPillScript } = require('../src/injector');
 const { analyzeSessionCache } = require('../src/cache-advisor');
 const { evaluateAlerts, createAlertNotifier } = require('../src/alerts');
 const { enableAutostart, disableAutostart, getAutostartStatus, getAutostartConfigPath, LEGACY_LABELS } = require('../src/autostart');
+const { installLauncher, uninstallLauncher, getLauncherStatus } = require('../src/launcher');
 
 test('platform resolves cross-platform paths and dry-run launch spec', () => {
   assert.equal(getAppDataDir({ ANTIGRAVITY_DATA_DIR: '/tmp/custom-agy' }), path.resolve('/tmp/custom-agy'));
@@ -340,5 +341,58 @@ test('autostart creates new Antigravity Hub config and cleans up legacy antigrav
     }
   } finally {
     fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
+});
+
+test('launcher installs and uninstalls cleanly on macOS, Windows, and Linux', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hub-launcher-'));
+  try {
+    for (const platform of ['darwin', 'win32', 'linux']) {
+      const appDir = path.join(tmpDir, platform);
+      const installed = installLauncher({
+        platform,
+        homeDir: tmpDir,
+        appDir,
+        port: 3789,
+        cdpPort: 9222,
+        clientPath: '/Applications/Antigravity.app'
+      });
+      assert.equal(installed.installed, true);
+      assert.ok(fs.existsSync(installed.launcherPath));
+      assert.equal(getLauncherStatus({ platform, homeDir: tmpDir, appDir }).installed, true);
+
+      const removed = uninstallLauncher({ platform, homeDir: tmpDir, appDir });
+      assert.equal(removed.installed, false);
+      assert.equal(fs.existsSync(installed.launcherPath), false);
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('collector computes per-model avgTokPerSec and avgDurationSec from turn timestamps', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hub-speed-'));
+  try {
+    const convDir = path.join(tmpDir, 'conv-speed', '.system_generated', 'logs');
+    fs.mkdirSync(convDir, { recursive: true });
+    const t0 = Date.now() - 10_000;
+    const lines = [
+      JSON.stringify({ step_index: 0, source: 'USER', created_at: new Date(t0).toISOString(), content: 'Speed test' }),
+      JSON.stringify({
+        step_index: 1,
+        source: 'MODEL',
+        created_at: new Date(t0 + 4000).toISOString(),
+        model: 'gemini-4-neon-medium',
+        input_tokens: 5000,
+        cache_read_tokens: 15000,
+        output_tokens: 400
+      })
+    ];
+    fs.writeFileSync(path.join(convDir, 'transcript.jsonl'), lines.join('\n'), 'utf8');
+    const snap = collectSnapshot({ brainDir: tmpDir, noCache: true });
+    assert.equal(snap.models[0].avgDurationSec, 4);
+    assert.equal(snap.models[0].avgTokPerSec, 100);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

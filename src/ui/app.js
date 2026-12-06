@@ -20,6 +20,7 @@ const I18N = {
     colModel: '模型',
     colTurns: '轮次',
     colCache: '缓存命中',
+    colSpeed: '速度',
     colCost: '参考费用',
     colTime: '时间',
     colSession: '会话',
@@ -56,6 +57,7 @@ const I18N = {
     colModel: 'Model',
     colTurns: 'Turns',
     colCache: 'Cache Hit',
+    colSpeed: 'Speed',
     colCost: 'Cost',
     colTime: 'Time',
     colSession: 'Session',
@@ -428,6 +430,7 @@ function renderSnapshot(data) {
         <td class="truncate" title="${esc(fmtModel(mod.model))}">${esc(fmtModel(mod.model))}</td>
         <td>${mod.turns}</td>
         <td>${mod.cacheHitRate}%</td>
+        <td>${mod.avgTokPerSec != null ? `${mod.avgTokPerSec} tok/s` : '—'}</td>
         <td>${fmtUsd(mod.costUsd)}</td>
       </tr>`
     )

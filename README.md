@@ -1,5 +1,7 @@
 # Antigravity Hub
 
+[![CI](https://github.com/JasonYeYuhe/antigravity-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/JasonYeYuhe/antigravity-hub/actions/workflows/ci.yml)
+
 A clean, zero-dependency context, prompt-cache, tool-bloat & cost hub for **Google Antigravity** — built **macOS-first** with cross-platform support (Windows & Linux).
 
 ## Why Antigravity Hub
@@ -18,7 +20,10 @@ Instead of patching `app.asar` (which breaks macOS `ElectronAsarIntegrity` code 
 ## Quick Start
 
 ```bash
-# 1. Check local Antigravity paths, config, autostart & CDP status
+# 1. One-command setup: enable login autostart + install 1-click OS launcher (macOS .app / Win .vbs / Linux .desktop)
+node bin/cli.js setup
+
+# 2. Check local Antigravity paths, config, autostart, launcher & CDP status
 node bin/cli.js check
 
 # 2. One-command launch of Antigravity with CDP debugging enabled
@@ -40,10 +45,9 @@ node bin/cli.js export --format csv --out usage.csv
 node bin/cli.js config show
 node bin/cli.js config set alerts.dailyBudgetUsd 15
 
-# 8. Enable login autostart (macOS LaunchAgent / Windows Startup / Linux systemd)
-node bin/cli.js autostart enable
-node bin/cli.js autostart status
-node bin/cli.js autostart disable
+# 8. Manage login autostart or 1-click OS launcher individually
+node bin/cli.js autostart enable|disable|status
+node bin/cli.js launcher install|uninstall|status
 ```
 
 ## Cross-Platform Support

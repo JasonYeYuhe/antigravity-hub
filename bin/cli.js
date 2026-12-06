@@ -16,6 +16,7 @@ const { createDashboardServer } = require('../src/server');
 const { injectLivePill } = require('../src/injector');
 const { startWatchDaemon } = require('../src/watcher');
 const { enableAutostart, disableAutostart, getAutostartStatus } = require('../src/autostart');
+const { installLauncher, uninstallLauncher, getLauncherStatus } = require('../src/launcher');
 const { loadConfig, resetConfig, setConfigKey, getConfigPath } = require('../src/config');
 const { evaluateAlerts } = require('../src/alerts');
 
@@ -57,6 +58,9 @@ Usage:
   agy-hub config [show|path|reset|set <key> <value>]
                                           View or update ~/.config/antigravity-hub/config.json
   agy-hub autostart enable|disable|status Manage login autostart (macOS LaunchAgent / Win / Linux)
+  agy-hub launcher install|uninstall|status
+                                          Install 1-click OS launcher (macOS .app / Win .vbs / Linux .desktop)
+  agy-hub setup                           One-command setup: enable autostart + install OS launcher
 `);
 }
 
@@ -68,6 +72,7 @@ async function cmdCheck() {
   const cdpTargets = await discoverCdpTargets();
   const snapshot = collectSnapshot({ brainDir, config });
   const autostart = getAutostartStatus();
+  const launcher = getLauncherStatus();
 
   console.log(
     JSON.stringify(
@@ -81,6 +86,7 @@ async function cmdCheck() {
         sessionCount: snapshot.sessionCount,
         installedClients: clients,
         autostart,
+        launcher,
         cdpTargets: cdpTargets.map((t) => ({ port: t.port, title: t.title, url: t.url }))
       },
       null,
@@ -232,6 +238,34 @@ function cmdAutostart(flags) {
   console.log(JSON.stringify(getAutostartStatus(), null, 2));
 }
 
+function cmdLauncher(flags) {
+  const config = loadConfig();
+  const sub = flags.positional[0] || 'status';
+  if (sub === 'install') {
+    const res = installLauncher({
+      port: flags.port ?? config.port ?? 3789,
+      cdpPort: flags.cdpPort ?? config.cdpPort ?? 9222
+    });
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+  if (sub === 'uninstall') {
+    const res = uninstallLauncher();
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+  console.log(JSON.stringify(getLauncherStatus(), null, 2));
+}
+
+function cmdSetup(flags) {
+  const config = loadConfig();
+  const port = flags.port ?? config.port ?? 3789;
+  const cdpPort = flags.cdpPort ?? config.cdpPort ?? 9222;
+  const autostart = enableAutostart({ port });
+  const launcher = installLauncher({ port, cdpPort });
+  console.log(JSON.stringify({ autostart, launcher }, null, 2));
+}
+
 async function main() {
   const [cmd = 'help', ...rest] = process.argv.slice(2);
   const flags = parseFlags(rest);
@@ -245,6 +279,8 @@ async function main() {
   if (cmd === 'export') return cmdExport(flags);
   if (cmd === 'config') return cmdConfig(flags);
   if (cmd === 'autostart') return cmdAutostart(flags);
+  if (cmd === 'launcher') return cmdLauncher(flags);
+  if (cmd === 'setup') return cmdSetup(flags);
   printHelp();
 }
 

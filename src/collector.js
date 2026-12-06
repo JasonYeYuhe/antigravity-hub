@@ -139,6 +139,7 @@ function parseTranscriptFile(filePath, conversationId, options = {}) {
   let prevContextTokens = 0;
   let prevTurnTools = [];
   let sawSubagentCall = false;
+  let prevStepTimestampMs = null;
 
   for (const line of lines) {
     const trimmed = line.trim();
@@ -212,10 +213,25 @@ function parseTranscriptFile(filePath, conversationId, options = {}) {
       totalCostUsd += cost.totalUsd;
       totalSavedUsd += cost.savedUsd;
 
+      const turnTs = Number.isNaN(ts) ? latestTimestamp : ts;
+      let durationMs = null;
+      let tokPerSec = null;
+      if (prevStepTimestampMs !== null && !Number.isNaN(ts)) {
+        const delta = ts - prevStepTimestampMs;
+        if (delta >= 200 && delta <= 300_000) {
+          durationMs = delta;
+          if (outputTokens > 0) {
+            tokPerSec = Number((outputTokens / (delta / 1000)).toFixed(1));
+          }
+        }
+      }
+
       modelTurns.push({
         stepIndex: entry.step_index ?? modelTurns.length,
         createdAt: entry.created_at || new Date(latestTimestamp).toISOString(),
-        timestampMs: Number.isNaN(ts) ? latestTimestamp : ts,
+        timestampMs: turnTs,
+        durationMs,
+        tokPerSec,
         model,
         inputTokens,
         cacheReadTokens,
@@ -230,6 +246,10 @@ function parseTranscriptFile(filePath, conversationId, options = {}) {
 
       prevContextTokens = contextTokens;
       prevTurnTools = toolNames;
+    }
+
+    if (!Number.isNaN(ts)) {
+      prevStepTimestampMs = ts;
     }
   }
 
@@ -443,7 +463,10 @@ function collectSnapshot(options = {}) {
           inputTokens: 0,
           cacheReadTokens: 0,
           outputTokens: 0,
-          costUsd: 0
+          costUsd: 0,
+          timedTurns: 0,
+          timedDurationMs: 0,
+          timedOutputTokens: 0
         });
       }
       const mStat = modelMap.get(mKey);
@@ -452,6 +475,11 @@ function collectSnapshot(options = {}) {
       mStat.cacheReadTokens += turn.cacheReadTokens;
       mStat.outputTokens += turn.outputTokens;
       mStat.costUsd += turn.costUsd;
+      if (typeof turn.durationMs === 'number' && turn.durationMs > 0) {
+        mStat.timedTurns += 1;
+        mStat.timedDurationMs += turn.durationMs;
+        mStat.timedOutputTokens += turn.outputTokens;
+      }
 
       if (dateKey) {
         if (!dailyMap.has(dateKey)) {
@@ -477,10 +505,23 @@ function collectSnapshot(options = {}) {
   const models = Array.from(modelMap.values())
     .map((m) => {
       const totalPrompt = m.inputTokens + m.cacheReadTokens;
+      const avgTokPerSec = m.timedDurationMs > 0 && m.timedOutputTokens > 0
+        ? Number((m.timedOutputTokens / (m.timedDurationMs / 1000)).toFixed(1))
+        : null;
+      const avgDurationSec = m.timedTurns > 0
+        ? Number((m.timedDurationMs / m.timedTurns / 1000).toFixed(1))
+        : null;
       return {
-        ...m,
+        model: m.model,
+        contextWindow: m.contextWindow,
+        turns: m.turns,
+        inputTokens: m.inputTokens,
+        cacheReadTokens: m.cacheReadTokens,
+        outputTokens: m.outputTokens,
         costUsd: Number(m.costUsd.toFixed(4)),
-        cacheHitRate: totalPrompt > 0 ? Number(((m.cacheReadTokens / totalPrompt) * 100).toFixed(1)) : 0
+        cacheHitRate: totalPrompt > 0 ? Number(((m.cacheReadTokens / totalPrompt) * 100).toFixed(1)) : 0,
+        avgTokPerSec,
+        avgDurationSec
       };
     })
     .sort((a, b) => b.turns - a.turns);
