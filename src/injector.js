@@ -3,15 +3,23 @@
 const { discoverCdpTargets, evaluateInTarget } = require('./cdp');
 
 /**
- * Build a self-contained Shadow DOM floating Context Pill + expandable In-App Drawer
+ * Build a self-contained Shadow DOM floating HUD Pill + expandable In-App Drawer
  * injected into Antigravity via CDP. Zero disk/ASAR writes — safe for macOS code signing.
+ * Features: draggable with position persistence, double-click collapse, SSE live updates,
+ * cache TTL advisor, tool bloat attribution, subagent rollup badge, and threshold alerts.
  */
 function buildFloatingPillScript(apiBaseUrl) {
   const safeUrl = JSON.stringify(apiBaseUrl);
   return `(() => {
-    const HOST_ID = 'ag-good-ui-pill-host';
+    const HOST_ID = 'ag-hub-pill-host';
+    const LEGACY_ID = 'ag-good-ui-pill-host';
+    const POS_KEY = 'ag_hub_pill_pos_v1';
+    const MIN_KEY = 'ag_hub_pill_min_v1';
+
     const existing = document.getElementById(HOST_ID);
     if (existing) existing.remove();
+    const legacy = document.getElementById(LEGACY_ID);
+    if (legacy) legacy.remove();
 
     const host = document.createElement('div');
     host.id = HOST_ID;
@@ -23,15 +31,16 @@ function buildFloatingPillScript(apiBaseUrl) {
         * { box-sizing: border-box; }
         .wrap { display:flex; flex-direction:column; align-items:flex-end; gap:10px; }
         .drawer {
-          display:none; width:368px; max-height:72vh; overflow-y:auto;
-          background:rgba(20,22,28,0.94); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+          display:none; width:384px; max-height:76vh; overflow-y:auto;
+          background:rgba(18,20,26,0.95); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
           border:1px solid rgba(255,255,255,0.12); border-radius:14px;
-          color:#f4f4f5; padding:14px 16px; box-shadow:0 16px 40px rgba(0,0,0,0.48);
+          color:#f4f4f5; padding:14px 16px; box-shadow:0 18px 44px rgba(0,0,0,0.52);
           font-size:12px; line-height:1.45;
         }
         .drawer.open { display:block; }
-        .d-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
+        .d-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
         .d-title { font-weight:600; font-size:13px; display:flex; align-items:center; gap:6px; }
+        .d-badge { font-size:10px; padding:1px 6px; border-radius:999px; background:rgba(56,189,248,0.16); color:#38bdf8; font-weight:600; }
         .d-actions { display:flex; gap:6px; }
         .icon-btn {
           border:1px solid rgba(255,255,255,0.12); background:rgba(255,255,255,0.06);
@@ -39,6 +48,7 @@ function buildFloatingPillScript(apiBaseUrl) {
         }
         .icon-btn:hover { border-color:#38bdf8; color:#fff; }
         .sec { margin-top:10px; padding-top:10px; border-top:1px solid rgba(255,255,255,0.08); }
+        .sec-title { font-size:10px; text-transform:uppercase; letter-spacing:0.06em; color:rgba(244,244,245,0.5); margin-bottom:5px; }
         .bar-wrap { height:7px; border-radius:999px; background:rgba(255,255,255,0.08); overflow:hidden; margin:6px 0; }
         .bar { height:100%; border-radius:999px; background:#10b981; transition:width .25s ease; }
         .bar.warn { background:#f59e0b; }
@@ -56,28 +66,44 @@ function buildFloatingPillScript(apiBaseUrl) {
         }
         .cache-bar.cooling { background:rgba(245,158,11,0.12); border-color:rgba(245,158,11,0.3); }
         .cache-bar.cold { background:rgba(255,255,255,0.04); border-color:rgba(255,255,255,0.08); }
-        .tip { margin-top:6px; font-size:11px; color:rgba(244,244,245,0.75); background:rgba(255,255,255,0.03); padding:6px 8px; border-radius:6px; }
+        .alert-item {
+          margin-top:6px; font-size:11px; padding:6px 8px; border-radius:7px;
+          background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.32); color:#fde68a;
+        }
+        .alert-item.crit { background:rgba(239,68,68,0.16); border-color:rgba(239,68,68,0.38); color:#fecaca; }
+        .tip { margin-top:6px; font-size:11px; color:rgba(244,244,245,0.78); background:rgba(255,255,255,0.04); padding:6px 8px; border-radius:6px; }
+        .rollup-pill {
+          display:inline-block; margin-top:5px; font-size:10px; padding:2px 7px; border-radius:999px;
+          background:rgba(168,85,247,0.16); border:1px solid rgba(168,85,247,0.3); color:#d8b4fe;
+        }
         .pill {
           display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:999px;
-          background:rgba(24,24,27,0.9);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
-          border:1px solid rgba(255,255,255,0.12);color:#f4f4f5;font-size:12px;font-weight:500;
-          box-shadow:0 8px 24px rgba(0,0,0,0.35);cursor:pointer;user-select:none;transition:transform .15s ease;
+          background:rgba(20,22,28,0.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+          border:1px solid rgba(255,255,255,0.14);color:#f4f4f5;font-size:12px;font-weight:500;
+          box-shadow:0 8px 24px rgba(0,0,0,0.38);cursor:grab;user-select:none;transition:border-color .15s ease;
         }
-        .pill:hover { transform: translateY(-1px); border-color: rgba(56,189,248,0.45); }
-        .dot { width:8px;height:8px;border-radius:50%;background:#10b981;box-shadow:0 0 8px #10b981; }
+        .pill:active { cursor:grabbing; }
+        .pill:hover { border-color: rgba(56,189,248,0.55); }
+        .pill.alert-ring { border-color: rgba(245,158,11,0.75); box-shadow:0 0 0 2px rgba(245,158,11,0.2), 0 8px 24px rgba(0,0,0,0.4); }
+        .pill.minimized { padding:6px 9px; gap:5px; }
+        .pill.minimized .hide-min { display:none; }
+        .dot { width:8px;height:8px;border-radius:50%;background:#10b981;box-shadow:0 0 8px #10b981;flex-shrink:0; }
         .dot.warn { background:#f59e0b;box-shadow:0 0 8px #f59e0b; }
         .dot.crit { background:#ef4444;box-shadow:0 0 8px #ef4444; }
       </style>
       <div class="wrap">
         <div class="drawer" id="drawer">
           <div class="d-head">
-            <div class="d-title">Antigravity Good UI</div>
+            <div class="d-title">Antigravity Hub <span class="d-badge" id="dMode">SSE</span></div>
             <div class="d-actions">
-              <button class="icon-btn" id="openFull" type="button">Full UI ↗</button>
+              <button class="icon-btn" id="openFull" type="button">Full Hub ↗</button>
+              <button class="icon-btn" id="minBtn" type="button" title="Collapse pill">−</button>
               <button class="icon-btn" id="closeDrawer" type="button">×</button>
             </div>
           </div>
           <div id="sessionName" class="muted">Loading...</div>
+          <div id="dRollup"></div>
+          <div id="dAlerts"></div>
           <div class="bar-wrap"><div class="bar" id="dBar" style="width:0%"></div></div>
           <div class="row"><span id="dCtxText">0 / 0</span><span id="dCtxPct">0.0%</span></div>
           <div class="cache-bar" id="dCacheBar">
@@ -90,12 +116,19 @@ function buildFloatingPillScript(apiBaseUrl) {
             <div class="kv"><div class="kv-label">Month</div><div class="kv-val" id="dMonth">$0.00</div></div>
             <div class="kv"><div class="kv-label">Saved</div><div class="kv-val" id="dSaved">$0.00</div></div>
           </div>
-          <div class="sec" id="dModels"></div>
+          <div class="sec" id="dBloatSec" style="display:none">
+            <div class="sec-title">Context Bloat / Top Tools</div>
+            <div id="dBloat"></div>
+          </div>
+          <div class="sec">
+            <div class="sec-title">Models</div>
+            <div id="dModels"></div>
+          </div>
         </div>
-        <div class="pill" id="pill" title="Click to toggle Good UI panel">
+        <div class="pill" id="pill" title="Click: toggle Hub · Drag: move · Double-click: collapse">
           <span class="dot" id="dot"></span>
-          <span id="pct">Ctx --%</span>
-          <span class="muted" id="cost">$0.00</span>
+          <span id="pct">--%</span>
+          <span class="muted hide-min" id="cost">$0.00</span>
         </div>
       </div>
     \`;
@@ -108,6 +141,109 @@ function buildFloatingPillScript(apiBaseUrl) {
     const dot = shadow.getElementById('dot');
     const pctEl = shadow.getElementById('pct');
     const costEl = shadow.getElementById('cost');
+    const modeEl = shadow.getElementById('dMode');
+
+    function clampPos(left, top) {
+      const rect = host.getBoundingClientRect();
+      const w = Math.max(rect.width || 120, 60);
+      const h = Math.max(rect.height || 36, 32);
+      const maxL = Math.max(8, window.innerWidth - w - 8);
+      const maxT = Math.max(8, window.innerHeight - h - 8);
+      return {
+        left: Math.min(maxL, Math.max(8, left)),
+        top: Math.min(maxT, Math.max(8, top))
+      };
+    }
+
+    function applySavedPos() {
+      try {
+        const raw = localStorage.getItem(POS_KEY);
+        if (!raw) return;
+        const pos = JSON.parse(raw);
+        if (typeof pos.left === 'number' && typeof pos.top === 'number') {
+          const clamped = clampPos(pos.left, pos.top);
+          host.style.right = 'auto';
+          host.style.bottom = 'auto';
+          host.style.left = clamped.left + 'px';
+          host.style.top = clamped.top + 'px';
+        }
+      } catch {}
+    }
+
+    if (localStorage.getItem(MIN_KEY) === '1') {
+      pill.classList.add('minimized');
+    }
+    applySavedPos();
+    window.addEventListener('resize', applySavedPos);
+
+    // Drag-to-move with click distinction
+    let dragging = false;
+    let moved = false;
+    let startX = 0;
+    let startY = 0;
+    let originLeft = 0;
+    let originTop = 0;
+
+    pill.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      dragging = true;
+      moved = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      const rect = host.getBoundingClientRect();
+      originLeft = rect.left;
+      originTop = rect.top;
+      pill.setPointerCapture(e.pointerId);
+    });
+
+    pill.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) > 5) {
+        moved = true;
+      }
+      if (moved) {
+        const next = clampPos(originLeft + dx, originTop + dy);
+        host.style.right = 'auto';
+        host.style.bottom = 'auto';
+        host.style.left = next.left + 'px';
+        host.style.top = next.top + 'px';
+      }
+    });
+
+    pill.addEventListener('pointerup', (e) => {
+      if (!dragging) return;
+      dragging = false;
+      try { pill.releasePointerCapture(e.pointerId); } catch {}
+      if (moved) {
+        const rect = host.getBoundingClientRect();
+        try {
+          localStorage.setItem(POS_KEY, JSON.stringify({ left: Math.round(rect.left), top: Math.round(rect.top) }));
+        } catch {}
+      } else {
+        drawer.classList.toggle('open');
+      }
+    });
+
+    pill.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      const isMin = pill.classList.toggle('minimized');
+      if (isMin) drawer.classList.remove('open');
+      try { localStorage.setItem(MIN_KEY, isMin ? '1' : '0'); } catch {}
+    });
+
+    shadow.getElementById('minBtn').addEventListener('click', () => {
+      pill.classList.add('minimized');
+      drawer.classList.remove('open');
+      try { localStorage.setItem(MIN_KEY, '1'); } catch {}
+    });
+    shadow.getElementById('closeDrawer').addEventListener('click', () => {
+      drawer.classList.remove('open');
+    });
+    shadow.getElementById('openFull').addEventListener('click', () => {
+      window.open(apiBase, '_blank', 'noopener');
+    });
 
     function fmtNum(n) {
       const v = Number(n) || 0;
@@ -128,63 +264,113 @@ function buildFloatingPillScript(apiBaseUrl) {
       return m > 0 ? m + 'm ' + String(r).padStart(2, '0') + 's' : r + 's';
     }
 
-    pill.addEventListener('click', () => {
-      drawer.classList.toggle('open');
-    });
-    shadow.getElementById('closeDrawer').addEventListener('click', () => {
-      drawer.classList.remove('open');
-    });
-    shadow.getElementById('openFull').addEventListener('click', () => {
-      window.open(apiBase, '_blank', 'noopener');
-    });
+    function esc(s) {
+      return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
 
-    async function refresh() {
+    function applySnapshot(data) {
+      const active = data.activeSession;
+      const pct = active ? active.contextPct : 0;
+      const lvl = pct >= 85 ? ' crit' : pct >= 60 ? ' warn' : '';
+      const alerts = Array.isArray(data.alerts) ? data.alerts : [];
+
+      pctEl.textContent = 'Ctx ' + pct.toFixed(1) + '%';
+      costEl.textContent = '$' + (data.summary?.today?.costUsd ?? 0).toFixed(2) + ' today';
+      dot.className = 'dot' + lvl;
+      pill.classList.toggle('alert-ring', alerts.length > 0);
+
+      shadow.getElementById('sessionName').textContent = active ? (active.title + ' · ' + fmtModel(active.primaryModel)) : 'No active session';
+
+      const rollupEl = shadow.getElementById('dRollup');
+      if (active && active.rollup && active.rollup.subagentCount > 0) {
+        rollupEl.innerHTML = '<span class="rollup-pill">+' + active.rollup.subagentCount + ' Subagent · Task Total $' + active.rollup.totalCostUsd.toFixed(2) + '</span>';
+      } else {
+        rollupEl.innerHTML = '';
+      }
+
+      shadow.getElementById('dAlerts').innerHTML = alerts.slice(0, 2).map((a) =>
+        '<div class="alert-item ' + (a.level === 'crit' ? 'crit' : '') + '"><b>' + esc(a.titleZh || a.titleEn) + '</b>: ' + esc(a.messageZh || a.messageEn) + '</div>'
+      ).join('');
+
+      const dBar = shadow.getElementById('dBar');
+      dBar.style.width = Math.min(100, pct) + '%';
+      dBar.className = 'bar' + lvl;
+      shadow.getElementById('dCtxText').textContent = active ? (fmtNum(active.latestContextTokens) + ' / ' + fmtNum(active.contextWindow)) : '0 / 0';
+      shadow.getElementById('dCtxPct').textContent = pct.toFixed(1) + '%';
+
+      const ch = active && active.cacheHealth ? active.cacheHealth : null;
+      const cacheBar = shadow.getElementById('dCacheBar');
+      if (ch) {
+        cacheBar.className = 'cache-bar ' + ch.state;
+        const label = ch.state === 'warm' ? ('缓存热态 · 剩余 ' + fmtTtl(ch.ttlRemainingSec))
+          : ch.state === 'cooling' ? ('缓存即将过期 · ' + fmtTtl(ch.ttlRemainingSec))
+          : '缓存已冷却 (Cold)';
+        shadow.getElementById('dCacheState').textContent = label;
+        shadow.getElementById('dCacheHit').textContent = '命中 ' + ch.hitRate + '%';
+        shadow.getElementById('dTips').innerHTML = (ch.tips || []).slice(0, 2).map((t) =>
+          '<div class="tip">' + esc(t.zh || t.en) + '</div>'
+        ).join('');
+      }
+
+      shadow.getElementById('dToday').textContent = '$' + (data.summary?.today?.costUsd ?? 0).toFixed(2);
+      shadow.getElementById('dMonth').textContent = '$' + (data.summary?.month?.costUsd ?? 0).toFixed(2);
+      shadow.getElementById('dSaved').textContent = '$' + (data.summary?.all?.savedUsd ?? 0).toFixed(2);
+
+      const tools = (active && active.bloat && active.bloat.toolBreakdown ? active.bloat.toolBreakdown : []).slice(0, 3);
+      const bloatSec = shadow.getElementById('dBloatSec');
+      if (tools.length > 0) {
+        bloatSec.style.display = 'block';
+        shadow.getElementById('dBloat').innerHTML = tools.map((t) =>
+          '<div class="row"><span class="muted">' + esc(t.name) + ' (' + t.calls + 'x)</span><span>+' + fmtNum(t.attributedTokens) + ' tok</span></div>'
+        ).join('');
+      } else {
+        bloatSec.style.display = 'none';
+      }
+
+      const models = (data.models || []).slice(0, 4);
+      shadow.getElementById('dModels').innerHTML = models.map((m) =>
+        '<div class="row"><span class="muted">' + esc(fmtModel(m.model)) + '</span><span>' + m.cacheHitRate + '% · $' + m.costUsd.toFixed(2) + '</span></div>'
+      ).join('');
+    }
+
+    async function fetchOnce() {
       try {
         const res = await fetch(apiBase + '/api/snapshot', { cache: 'no-store' });
         if (!res.ok) return;
-        const data = await res.json();
-        const active = data.activeSession;
-        const pct = active ? active.contextPct : 0;
-        const lvl = pct >= 85 ? ' crit' : pct >= 60 ? ' warn' : '';
-
-        pctEl.textContent = 'Ctx ' + pct.toFixed(1) + '%';
-        costEl.textContent = '$' + (data.summary?.today?.costUsd ?? 0).toFixed(2) + ' today';
-        dot.className = 'dot' + lvl;
-
-        shadow.getElementById('sessionName').textContent = active ? (active.title + ' · ' + fmtModel(active.primaryModel)) : 'No active session';
-        const dBar = shadow.getElementById('dBar');
-        dBar.style.width = Math.min(100, pct) + '%';
-        dBar.className = 'bar' + lvl;
-        shadow.getElementById('dCtxText').textContent = active ? (fmtNum(active.latestContextTokens) + ' / ' + fmtNum(active.contextWindow)) : '0 / 0';
-        shadow.getElementById('dCtxPct').textContent = pct.toFixed(1) + '%';
-
-        const ch = active && active.cacheHealth ? active.cacheHealth : null;
-        const cacheBar = shadow.getElementById('dCacheBar');
-        if (ch) {
-          cacheBar.className = 'cache-bar ' + ch.state;
-          const label = ch.state === 'warm' ? ('缓存热态 · 剩余 ' + fmtTtl(ch.ttlRemainingSec))
-            : ch.state === 'cooling' ? ('缓存即将过期 · ' + fmtTtl(ch.ttlRemainingSec))
-            : '缓存已冷却 (Cold)';
-          shadow.getElementById('dCacheState').textContent = label;
-          shadow.getElementById('dCacheHit').textContent = '命中 ' + ch.hitRate + '%';
-          shadow.getElementById('dTips').innerHTML = (ch.tips || []).slice(0, 2).map((t) =>
-            '<div class="tip">' + (t.zh || t.en) + '</div>'
-          ).join('');
-        }
-
-        shadow.getElementById('dToday').textContent = '$' + (data.summary?.today?.costUsd ?? 0).toFixed(2);
-        shadow.getElementById('dMonth').textContent = '$' + (data.summary?.month?.costUsd ?? 0).toFixed(2);
-        shadow.getElementById('dSaved').textContent = '$' + (data.summary?.all?.savedUsd ?? 0).toFixed(2);
-
-        const models = (data.models || []).slice(0, 4);
-        shadow.getElementById('dModels').innerHTML = models.map((m) =>
-          '<div class="row"><span class="muted">' + fmtModel(m.model) + '</span><span>' + m.cacheHitRate + '% · $' + m.costUsd.toFixed(2) + '</span></div>'
-        ).join('');
+        applySnapshot(await res.json());
       } catch {}
     }
 
-    refresh();
-    setInterval(refresh, 4000);
+    let pollTimer = null;
+    function startPollingFallback() {
+      if (pollTimer) return;
+      modeEl.textContent = 'POLL';
+      fetchOnce();
+      pollTimer = setInterval(fetchOnce, 4000);
+    }
+
+    function connectSse() {
+      if (typeof EventSource === 'undefined') {
+        startPollingFallback();
+        return;
+      }
+      try {
+        const es = new EventSource(apiBase + '/api/stream');
+        es.addEventListener('snapshot', (ev) => {
+          modeEl.textContent = 'SSE';
+          if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+          try { applySnapshot(JSON.parse(ev.data)); } catch {}
+        });
+        es.onerror = () => {
+          startPollingFallback();
+        };
+      } catch {
+        startPollingFallback();
+      }
+    }
+
+    fetchOnce();
+    connectSse();
     return 'injected';
   })();`;
 }

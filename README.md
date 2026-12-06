@@ -1,54 +1,60 @@
-# Antigravity Good UI
+# Antigravity Hub
 
-A clean, lightweight, zero-dependency context, token & cost dashboard for **Google Antigravity** — built **macOS-first** with cross-platform support (Windows & Linux).
+A clean, zero-dependency context, prompt-cache, tool-bloat & cost hub for **Google Antigravity** — built **macOS-first** with cross-platform support (Windows & Linux).
 
-## Why this exists
+## Why Antigravity Hub
 
-Instead of patching `app.asar` (which breaks macOS `ElectronAsarIntegrity` code signing) or bundling heavy proxies and visual gimmicks, **Antigravity Good UI** focuses strictly on what matters:
+Instead of patching `app.asar` (which breaks macOS `ElectronAsarIntegrity` code signing) or bundling heavy proxies, **Antigravity Hub** reads local transcripts incrementally and injects an optional Shadow DOM HUD pill over CDP:
 
-- **Active Context Meter**: Real-time context window usage (`%` + tokens), turn-by-turn growth sparkline, and session switcher.
-- **Usage & Cost Summary**: Today / This Month / All-Time token totals, estimated API-equivalent cost, and prompt cache savings.
-- **20-Week Activity Heatmap**: GitHub-style daily token activity grid.
-- **Model Breakdown & Recent Calls**: Per-model cache hit rate, turns, and recent call log.
-- **Zero-Disk-Patch Live Pill (Optional)**: Injects a minimal Shadow DOM floating pill into Antigravity via CDP (`--remote-debugging-port=9222`) without touching `app.asar`.
-- **Zero External Dependencies**: Uses only Node.js built-ins (`node >= 20`, tested on Node 26).
+- **Active Context Meter & Prompt Cache Advisor**: Real-time context window usage (`%` + tokens), turn-by-turn sparkline, live 5-minute cache TTL countdown, model-switch & cold-cache drop detection, and bilingual actionable tips.
+- **Context Bloat & Tool Attribution Inspector**: Pinpoints which tools (`read_file`, `run_command`, etc.) and which turns drove the largest context jumps so you know exactly when to `/compact`.
+- **Subagent Task Rollup**: Links parent conversations with spawned subagent threads to show the true total tokens and cost of complex multi-agent tasks.
+- **Draggable Floating HUD Pill (Zero Disk Patch)**: Injects a Shadow DOM floating pill + expandable drawer into Antigravity via CDP (`--remote-debugging-port=9222`) with drag-to-move, position persistence, double-click collapse, and live **SSE** streaming.
+- **Threshold Alerts & Native OS Notifications**: Configurable daily budget, context warning %, and cache-expiring alerts with macOS / Linux / Windows desktop notifications.
+- **Sessions Explorer, Custom Pricing & Export**: Search and filter sessions by keyword, model, or date range; customize model pricing in `~/.config/antigravity-hub/config.json` or the Web UI; export CSV or JSON reports.
+- **Incremental Parse Cache + SSE Stream**: Caches parsed `transcript.jsonl` files by `(mtimeMs, size)` and pushes real-time updates over `/api/stream`.
+- **Zero External Dependencies**: Uses only Node.js built-ins (`node >= 20`).
 
 ## Quick Start
 
 ```bash
-# 1. Check local Antigravity paths & CDP status
+# 1. Check local Antigravity paths, config, autostart & CDP status
 node bin/cli.js check
 
-# 2. Print a quick terminal summary
+# 2. One-command launch of Antigravity with CDP debugging enabled
+node bin/cli.js launch
+
+# 3. Print a quick terminal summary (context, cache, top bloat tool, alerts)
 node bin/cli.js summary
 
-# 3. Start the Web Dashboard and open it in your browser
+# 4. Start the Web Hub and open it in your browser
 node bin/cli.js serve --open
 
-# 4. (Optional) Start continuous watch daemon (auto re-injects on restart/reload)
-node bin/cli.js watch
+# 5. Start continuous watch daemon (auto re-injects HUD pill + desktop alerts)
+node bin/cli.js watch --launch
 
-# 5. Enable login autostart (macOS LaunchAgent / Windows Startup / Linux systemd)
+# 6. Export usage report (CSV or JSON)
+node bin/cli.js export --format csv --out usage.csv
+
+# 7. View or update config (~/.config/antigravity-hub/config.json)
+node bin/cli.js config show
+node bin/cli.js config set alerts.dailyBudgetUsd 15
+
+# 8. Enable login autostart (macOS LaunchAgent / Windows Startup / Linux systemd)
 node bin/cli.js autostart enable
 node bin/cli.js autostart status
 node bin/cli.js autostart disable
-```
-
-On macOS, to enable CDP live injection without modifying the app bundle:
-
-```bash
-open -a "/Applications/Antigravity.app" --args --remote-debugging-port=9222
 ```
 
 ## Cross-Platform Support
 
 | Platform | Data Directory | Client Detection | Live Injection |
 | --- | --- | --- | --- |
-| **macOS** (Primary) | `~/.gemini/antigravity` | `/Applications/Antigravity.app`, `~/Applications/...` | CDP (`open -a ... --args --remote-debugging-port=9222`) |
-| **Windows** | `%USERPROFILE%\.gemini\antigravity` | `%LOCALAPPDATA%\Programs\Antigravity\Antigravity.exe` | CDP (`Antigravity.exe --remote-debugging-port=9222`) |
-| **Linux** | `~/.gemini/antigravity` | `/opt/Antigravity/antigravity`, `/usr/bin/antigravity` | CDP (`antigravity --remote-debugging-port=9222`) |
+| **macOS** (Primary) | `~/.gemini/antigravity` | `/Applications/Antigravity.app`, `~/Applications/...` | `agy-hub launch` / CDP |
+| **Windows** | `%USERPROFILE%\.gemini\antigravity` | `%LOCALAPPDATA%\Programs\Antigravity\Antigravity.exe` | `agy-hub launch` / CDP |
+| **Linux** | `~/.gemini/antigravity` | `/opt/Antigravity/antigravity`, `/usr/bin/antigravity` | `agy-hub launch` / CDP |
 
-You can override the data directory anytime with `ANTIGRAVITY_DATA_DIR=/custom/path`.
+Override paths anytime via `ANTIGRAVITY_DATA_DIR=/custom/path` or `ANTIGRAVITY_HUB_CONFIG=/custom/config.json`.
 
 ## Testing
 

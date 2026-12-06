@@ -2,84 +2,142 @@
 'use strict';
 
 const fs = require('fs');
-const { getAppDataDir, getBrainDir, detectInstalledClients, buildLaunchSpec, openUrlInBrowser } = require('../src/platform');
+const {
+  getAppDataDir,
+  getBrainDir,
+  detectInstalledClients,
+  buildLaunchSpec,
+  launchAntigravityWithCdp,
+  openUrlInBrowser
+} = require('../src/platform');
 const { discoverCdpTargets } = require('../src/cdp');
-const { collectSnapshot } = require('../src/collector');
+const { collectSnapshot, filterSessions, sessionsToCsv } = require('../src/collector');
 const { createDashboardServer } = require('../src/server');
 const { injectLivePill } = require('../src/injector');
 const { startWatchDaemon } = require('../src/watcher');
 const { enableAutostart, disableAutostart, getAutostartStatus } = require('../src/autostart');
+const { loadConfig, resetConfig, setConfigKey, getConfigPath } = require('../src/config');
+const { evaluateAlerts } = require('../src/alerts');
 
 function parseFlags(args) {
   const flags = { positional: [] };
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--open') flags.open = true;
-    else if (arg === '--port' && args[i + 1]) {
-      flags.port = Number(args[++i]);
-    } else if (arg.startsWith('--port=')) {
-      flags.port = Number(arg.slice('--port='.length));
-    } else if (!arg.startsWith('-')) {
-      flags.positional.push(arg);
-    }
+    else if (arg === '--launch') flags.launch = true;
+    else if (arg === '--port' && args[i + 1]) flags.port = Number(args[++i]);
+    else if (arg.startsWith('--port=')) flags.port = Number(arg.slice('--port='.length));
+    else if (arg === '--cdp-port' && args[i + 1]) flags.cdpPort = Number(args[++i]);
+    else if (arg.startsWith('--cdp-port=')) flags.cdpPort = Number(arg.slice('--cdp-port='.length));
+    else if (arg === '--format' && args[i + 1]) flags.format = args[++i];
+    else if (arg.startsWith('--format=')) flags.format = arg.slice('--format='.length);
+    else if (arg === '--out' && args[i + 1]) flags.out = args[++i];
+    else if (arg.startsWith('--out=')) flags.out = arg.slice('--out='.length);
+    else if (arg === '--from' && args[i + 1]) flags.from = args[++i];
+    else if (arg === '--to' && args[i + 1]) flags.to = args[++i];
+    else if (arg === '--model' && args[i + 1]) flags.model = args[++i];
+    else if (arg === '--q' && args[i + 1]) flags.q = args[++i];
+    else if (!arg.startsWith('-')) flags.positional.push(arg);
   }
   return flags;
 }
 
 function printHelp() {
-  console.log(`antigravity-good-ui (agy-ui)
+  console.log(`antigravity-hub (agy-hub)
 
 Usage:
-  agy-ui check                      Check OS paths, Antigravity client, CDP & autostart status
-  agy-ui summary                    Print token, context, cache & cost summary in terminal
-  agy-ui serve [--port 3789]        Start the local Web Dashboard (--open to launch browser)
-  agy-ui live  [--port 3789]        Start server + one-shot CDP pill injection
-  agy-ui watch [--port 3789]        Daemon: keep watching & auto re-injecting on restart/reload
-  agy-ui autostart enable|disable|status
-                                    Manage login autostart (macOS LaunchAgent / Win / Linux)
+  agy-hub check                           Check OS paths, Antigravity client, CDP, config & autostart
+  agy-hub summary                         Print token, context, cache, bloat & cost summary in terminal
+  agy-hub launch [--cdp-port 9222]        Launch Antigravity with CDP debugging enabled
+  agy-hub serve  [--port 3789] [--open]   Start the local Web Hub (--open to launch browser)
+  agy-hub live   [--port 3789]            Start server + one-shot CDP HUD pill injection
+  agy-hub watch  [--port 3789] [--launch] Daemon: auto re-inject HUD pill & send threshold alerts
+  agy-hub export [--format csv|json] [--out file] [--from YYYY-MM-DD] [--to YYYY-MM-DD]
+                                          Export session usage report to stdout or file
+  agy-hub config [show|path|reset|set <key> <value>]
+                                          View or update ~/.config/antigravity-hub/config.json
+  agy-hub autostart enable|disable|status Manage login autostart (macOS LaunchAgent / Win / Linux)
 `);
 }
 
 async function cmdCheck() {
+  const config = loadConfig();
   const appDataDir = getAppDataDir();
   const brainDir = getBrainDir();
   const clients = detectInstalledClients();
   const cdpTargets = await discoverCdpTargets();
-  const snapshot = collectSnapshot({ brainDir });
+  const snapshot = collectSnapshot({ brainDir, config });
   const autostart = getAutostartStatus();
 
-  console.log(JSON.stringify({
-    platform: process.platform,
-    node: process.version,
-    appDataDir,
-    brainDirExists: fs.existsSync(brainDir),
-    sessionCount: snapshot.sessionCount,
-    installedClients: clients,
-    autostart,
-    cdpTargets: cdpTargets.map((t) => ({ port: t.port, title: t.title, url: t.url }))
-  }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        name: 'antigravity-hub',
+        platform: process.platform,
+        node: process.version,
+        configPath: getConfigPath(),
+        appDataDir,
+        brainDirExists: fs.existsSync(brainDir),
+        sessionCount: snapshot.sessionCount,
+        installedClients: clients,
+        autostart,
+        cdpTargets: cdpTargets.map((t) => ({ port: t.port, title: t.title, url: t.url }))
+      },
+      null,
+      2
+    )
+  );
 }
 
 function cmdSummary() {
-  const snap = collectSnapshot();
+  const config = loadConfig();
+  const snap = collectSnapshot({ config });
+  const alerts = evaluateAlerts(snap, config);
   const active = snap.activeSession;
-  console.log(`Sessions: ${snap.sessionCount}`);
+
+  console.log(`Antigravity Hub — ${snap.sessionCount} session(s)`);
   if (active) {
     console.log(`Active:   ${active.title} (${active.primaryModel})`);
     console.log(`Context:  ${active.contextPct}% (${active.latestContextTokens.toLocaleString()} / ${active.contextWindow.toLocaleString()})`);
     if (active.cacheHealth) {
       console.log(`Cache:    ${active.cacheHealth.state.toUpperCase()} (TTL ${active.cacheHealth.ttlRemainingSec}s · Hit ${active.cacheHealth.hitRate}%)`);
     }
+    if (active.rollup) {
+      console.log(`Rollup:   +${active.rollup.subagentCount} subagent(s) · Total $${active.rollup.totalCostUsd.toFixed(4)}`);
+    }
+    const topTool = active.bloat?.toolBreakdown?.[0];
+    if (topTool && topTool.attributedTokens > 0) {
+      console.log(`Top Tool: ${topTool.name} (${topTool.calls} calls, +${topTool.attributedTokens.toLocaleString()} ctx tokens)`);
+    }
   }
   console.log(`Today:    ${(snap.summary.today.inputTokens + snap.summary.today.cacheReadTokens + snap.summary.today.outputTokens).toLocaleString()} tokens ($${snap.summary.today.costUsd.toFixed(4)})`);
   console.log(`Month:    ${(snap.summary.month.inputTokens + snap.summary.month.cacheReadTokens + snap.summary.month.outputTokens).toLocaleString()} tokens ($${snap.summary.month.costUsd.toFixed(4)})`);
   console.log(`All-Time: ${(snap.summary.all.inputTokens + snap.summary.all.cacheReadTokens + snap.summary.all.outputTokens).toLocaleString()} tokens ($${snap.summary.all.costUsd.toFixed(4)}, saved $${snap.summary.all.savedUsd.toFixed(4)})`);
+  if (alerts.length > 0) {
+    console.log(`Alerts:`);
+    for (const a of alerts) {
+      console.log(`  [${a.level.toUpperCase()}] ${a.titleEn}: ${a.messageEn}`);
+    }
+  }
+}
+
+async function cmdLaunch(flags) {
+  const config = loadConfig();
+  const debugPort = flags.cdpPort ?? config.cdpPort ?? 9222;
+  const res = launchAntigravityWithCdp({ debugPort });
+  if (!res.launched) {
+    console.error(res.error);
+    process.exitCode = 1;
+    return;
+  }
+  console.log(`Launched Antigravity (${res.appPath}) with --remote-debugging-port=${res.debugPort}`);
 }
 
 async function cmdServe(flags, withLiveInject = false) {
-  const srv = createDashboardServer({ port: flags.port ?? 3789 });
+  const config = loadConfig();
+  const srv = createDashboardServer({ port: flags.port ?? config.port ?? 3789 });
   const info = await srv.start();
-  console.log(`Antigravity Good UI running at ${info.url}`);
+  console.log(`Antigravity Hub running at ${info.url}`);
 
   if (flags.open) {
     openUrlInBrowser(info.url);
@@ -88,27 +146,81 @@ async function cmdServe(flags, withLiveInject = false) {
   if (withLiveInject) {
     const res = await injectLivePill(info.url);
     if (res.injected > 0) {
-      console.log(`Injected floating Context Pill into ${res.injected} Antigravity window(s).`);
+      console.log(`Injected floating HUD pill into ${res.injected} Antigravity window(s).`);
     } else {
       const clients = detectInstalledClients();
       console.log('No Antigravity CDP window found on ports 9222/9223/9224/9229/9333.');
       if (clients[0]) {
-        const spec = buildLaunchSpec(clients[0], 9222);
-        console.log(`Launch Antigravity with debugging enabled:\n  ${spec.command} ${spec.args.map((a) => (a.includes(' ') ? `"${a}"` : a)).join(' ')}`);
+        const spec = buildLaunchSpec(clients[0], config.cdpPort || 9222);
+        console.log(`Run "agy-hub launch" or start manually:\n  ${spec.command} ${spec.args.map((a) => (a.includes(' ') ? `"${a}"` : a)).join(' ')}`);
       }
-      console.log(`Web Dashboard remains available at ${info.url}`);
+      console.log(`Web Hub remains available at ${info.url}`);
     }
   }
 }
 
 async function cmdWatch(flags) {
-  await startWatchDaemon({ port: flags.port ?? 3789 });
+  const config = loadConfig();
+  await startWatchDaemon({
+    port: flags.port ?? config.port ?? 3789,
+    launch: Boolean(flags.launch)
+  });
+}
+
+function cmdExport(flags) {
+  const config = loadConfig();
+  const snap = collectSnapshot({ config });
+  const filtered = filterSessions(snap.sessions, {
+    q: flags.q,
+    model: flags.model,
+    from: flags.from,
+    to: flags.to
+  });
+  const format = String(flags.format || 'csv').toLowerCase();
+  const output =
+    format === 'json'
+      ? JSON.stringify({ exportedAt: new Date().toISOString(), count: filtered.length, sessions: filtered }, null, 2) + '\n'
+      : sessionsToCsv(filtered);
+
+  if (flags.out) {
+    fs.writeFileSync(flags.out, output, 'utf8');
+    console.log(`Exported ${filtered.length} session(s) to ${flags.out}`);
+  } else {
+    process.stdout.write(output);
+  }
+}
+
+function cmdConfig(flags) {
+  const sub = flags.positional[0] || 'show';
+  if (sub === 'path') {
+    console.log(getConfigPath());
+    return;
+  }
+  if (sub === 'reset') {
+    const res = resetConfig();
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+  if (sub === 'set') {
+    const key = flags.positional[1];
+    const val = flags.positional[2];
+    if (!key || val === undefined) {
+      console.error('Usage: agy-hub config set <key> <value>  (e.g. alerts.dailyBudgetUsd 15)');
+      process.exitCode = 1;
+      return;
+    }
+    const res = setConfigKey(key, val);
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+  console.log(JSON.stringify({ configPath: getConfigPath(), config: loadConfig() }, null, 2));
 }
 
 function cmdAutostart(flags) {
+  const config = loadConfig();
   const sub = flags.positional[0] || 'status';
   if (sub === 'enable') {
-    const res = enableAutostart({ port: flags.port ?? 3789 });
+    const res = enableAutostart({ port: flags.port ?? config.port ?? 3789 });
     console.log(JSON.stringify(res, null, 2));
     return;
   }
@@ -126,9 +238,12 @@ async function main() {
 
   if (cmd === 'check') return cmdCheck();
   if (cmd === 'summary') return cmdSummary();
+  if (cmd === 'launch') return cmdLaunch(flags);
   if (cmd === 'serve') return cmdServe(flags, false);
   if (cmd === 'live') return cmdServe(flags, true);
   if (cmd === 'watch') return cmdWatch(flags);
+  if (cmd === 'export') return cmdExport(flags);
+  if (cmd === 'config') return cmdConfig(flags);
   if (cmd === 'autostart') return cmdAutostart(flags);
   printHelp();
 }

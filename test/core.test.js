@@ -6,15 +6,24 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { getAppDataDir, getClientInstallCandidates, buildLaunchSpec } = require('../src/platform');
+const { getAppDataDir, getClientInstallCandidates, buildLaunchSpec, launchAntigravityWithCdp } = require('../src/platform');
 const { estimateCallCost, getContextWindowForModel } = require('../src/pricing');
-const { collectSnapshot } = require('../src/collector');
+const { loadConfig, saveConfig, setConfigKey, resetConfig } = require('../src/config');
+const {
+  collectSnapshot,
+  clearTranscriptCache,
+  getCacheStats,
+  filterSessions,
+  sessionsToCsv,
+  extractTitleFromContent
+} = require('../src/collector');
 const { createDashboardServer } = require('../src/server');
 const { buildFloatingPillScript } = require('../src/injector');
 const { analyzeSessionCache } = require('../src/cache-advisor');
-const { enableAutostart, disableAutostart, getAutostartStatus } = require('../src/autostart');
+const { evaluateAlerts, createAlertNotifier } = require('../src/alerts');
+const { enableAutostart, disableAutostart, getAutostartStatus, getAutostartConfigPath, LEGACY_LABELS } = require('../src/autostart');
 
-test('platform resolves cross-platform paths and launch commands', () => {
+test('platform resolves cross-platform paths and dry-run launch spec', () => {
   assert.equal(getAppDataDir({ ANTIGRAVITY_DATA_DIR: '/tmp/custom-agy' }), path.resolve('/tmp/custom-agy'));
 
   const macApps = getClientInstallCandidates('darwin', {}, '/Users/tester');
@@ -26,59 +35,201 @@ test('platform resolves cross-platform paths and launch commands', () => {
   const macLaunch = buildLaunchSpec('/Applications/Antigravity.app', 9222, 'darwin');
   assert.equal(macLaunch.command, 'open');
   assert.deepEqual(macLaunch.args, ['-a', '/Applications/Antigravity.app', '--args', '--remote-debugging-port=9222']);
+
+  const dry = launchAntigravityWithCdp({ appPath: '/Applications/Antigravity.app', debugPort: 9229, platform: 'darwin', dryRun: true });
+  assert.equal(dry.launched, true);
+  assert.equal(dry.debugPort, 9229);
+  assert.equal(dry.spec.command, 'open');
 });
 
-test('pricing estimates cost and cache savings accurately', () => {
-  assert.equal(getContextWindowForModel('gemini-4-hydrogen'), 1000000);
-  assert.equal(getContextWindowForModel('claude-3-7-sonnet'), 200000);
+test('config loads defaults, persists updates, supports nested set and custom pricing overrides', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hub-cfg-'));
+  const configPath = path.join(tmpDir, 'config.json');
+  try {
+    const def = loadConfig({ configPath });
+    assert.equal(def.port, 3789);
+    assert.equal(def.alerts.dailyBudgetUsd, 10);
 
-  const cost = estimateCallCost({
-    model: 'gemini-3-pro',
-    inputTokens: 1_000_000,
-    cacheReadTokens: 1_000_000,
-    outputTokens: 100_000
-  });
-  assert.ok(cost.totalUsd > 2.5 && cost.totalUsd < 2.6);
-  assert.ok(cost.savedUsd > 0.9);
+    saveConfig(
+      {
+        cacheTtlSec: 600,
+        alerts: { dailyBudgetUsd: 25, contextWarnPct: 80 },
+        pricingOverrides: {
+          'custom-model-x': { contextWindow: 500000, input: 4.0, cacheRead: 0.4, output: 16.0 }
+        }
+      },
+      { configPath }
+    );
+
+    const loaded = loadConfig({ configPath });
+    assert.equal(loaded.cacheTtlSec, 600);
+    assert.equal(loaded.alerts.dailyBudgetUsd, 25);
+    assert.equal(getContextWindowForModel('custom-model-x', loaded.pricingOverrides), 500000);
+
+    const customCost = estimateCallCost({
+      model: 'custom-model-x',
+      inputTokens: 1_000_000,
+      cacheReadTokens: 0,
+      outputTokens: 0,
+      pricingOverrides: loaded.pricingOverrides
+    });
+    assert.equal(customCost.totalUsd, 4.0);
+
+    setConfigKey('alerts.dailyBudgetUsd', '12.5', { configPath });
+    assert.equal(loadConfig({ configPath }).alerts.dailyBudgetUsd, 12.5);
+
+    resetConfig({ configPath });
+    assert.equal(fs.existsSync(configPath), false);
+    assert.equal(loadConfig({ configPath }).alerts.dailyBudgetUsd, 10);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 
-test('collector parses transcript.jsonl and aggregates metrics', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-good-ui-'));
-  const convDir = path.join(tmpDir, 'conv-001', '.system_generated', 'logs');
-  fs.mkdirSync(convDir, { recursive: true });
+test('collector parses USER_EXPLICIT titles, caches incrementally, attributes tool bloat, and links subagents', () => {
+  clearTranscriptCache();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hub-col-'));
+  const parentId = '11111111-1111-1111-1111-111111111111';
+  const childId = '22222222-2222-2222-2222-222222222222';
+  const parentLogs = path.join(tmpDir, parentId, '.system_generated', 'logs');
+  const childLogs = path.join(tmpDir, childId, '.system_generated', 'logs');
+  fs.mkdirSync(parentLogs, { recursive: true });
+  fs.mkdirSync(childLogs, { recursive: true });
 
-  const nowIso = new Date().toISOString();
-  const lines = [
-    JSON.stringify({ step_index: 0, source: 'user', created_at: nowIso, content: 'Build a clean dashboard' }),
-    JSON.stringify({
-      step_index: 1,
-      source: 'model',
-      created_at: nowIso,
-      model: 'gemini-4-hydrogen',
-      input_tokens: 10000,
-      cache_read_tokens: 40000,
-      output_tokens: 1200,
-      tool_calls: [{ name: 'write_file' }]
-    }),
-    'not-valid-json'
-  ];
-  fs.writeFileSync(path.join(convDir, 'transcript.jsonl'), lines.join('\n'), 'utf8');
+  try {
+    assert.equal(
+      extractTitleFromContent('<USER_REQUEST>\nFix context bloat\n</USER_REQUEST>\n<ADDITIONAL_METADATA>ignored</ADDITIONAL_METADATA>'),
+      'Fix context bloat'
+    );
 
-  const snap = collectSnapshot({ brainDir: tmpDir, nowMs: Date.now() });
-  assert.equal(snap.sessionCount, 1);
-  assert.equal(snap.activeSession.title, 'Build a clean dashboard');
-  assert.equal(snap.activeSession.latestContextTokens, 50000);
-  assert.equal(snap.activeSession.contextPct, 5);
-  assert.equal(snap.activeSession.cacheHitRate, 80);
-  assert.equal(snap.summary.today.turns, 1);
-  assert.equal(snap.models[0].model, 'gemini-4-hydrogen');
+    const now = Date.now();
+    const t1 = new Date(now - 20_000).toISOString();
+    const t2 = new Date(now - 10_000).toISOString();
+    const t3 = new Date(now - 5_000).toISOString();
 
-  fs.rmSync(tmpDir, { recursive: true, force: true });
+    const parentLines = [
+      JSON.stringify({
+        step_index: 0,
+        source: 'USER_EXPLICIT',
+        created_at: t1,
+        content: '<USER_REQUEST>\nBuild Antigravity Hub\n</USER_REQUEST>'
+      }),
+      JSON.stringify({
+        step_index: 1,
+        source: 'MODEL',
+        created_at: t1,
+        model: 'gemini-4-neon-medium',
+        input_tokens: 10000,
+        cache_read_tokens: 0,
+        output_tokens: 500,
+        tool_calls: [{ name: 'read_file' }]
+      }),
+      JSON.stringify({
+        step_index: 2,
+        source: 'MODEL',
+        created_at: t2,
+        model: 'gemini-4-neon-medium',
+        input_tokens: 45000,
+        cache_read_tokens: 10000,
+        output_tokens: 800,
+        tool_calls: [{ name: 'invoke_subagent', args: { Role: 'Researcher' } }]
+      }),
+      JSON.stringify({
+        step_index: 3,
+        source: 'MODEL',
+        created_at: t3,
+        content: `Subagent launched: {"conversationId":"${childId}"}`
+      }),
+      'not-valid-json'
+    ];
+    fs.writeFileSync(path.join(parentLogs, 'transcript.jsonl'), parentLines.join('\n'), 'utf8');
+
+    const childLines = [
+      JSON.stringify({ step_index: 0, source: 'user', created_at: t2, content: 'Subagent research task' }),
+      JSON.stringify({
+        step_index: 1,
+        source: 'MODEL',
+        created_at: t2,
+        model: 'gemini-4-flash',
+        input_tokens: 5000,
+        cache_read_tokens: 15000,
+        output_tokens: 400,
+        tool_calls: [{ name: 'grep_search' }]
+      })
+    ];
+    fs.writeFileSync(path.join(childLogs, 'transcript.jsonl'), childLines.join('\n'), 'utf8');
+
+    const snap1 = collectSnapshot({ brainDir: tmpDir, nowMs: now });
+    assert.equal(snap1.sessionCount, 2);
+    assert.equal(snap1.activeSession.conversationId, parentId);
+    assert.equal(snap1.activeSession.title, 'Build Antigravity Hub');
+    assert.equal(snap1.activeSession.bloat.toolBreakdown[0].name, 'read_file');
+    assert.equal(snap1.activeSession.bloat.toolBreakdown[0].attributedTokens, 45000);
+    assert.equal(snap1.activeSession.bloat.topSpikes[0].deltaContextTokens, 45000);
+    assert.equal(snap1.activeSession.rollup.subagentCount, 1);
+    assert.ok(snap1.activeSession.rollup.totalTokens > snap1.activeSession.totalTokens);
+
+    // Second call should hit incremental mtime+size cache for both files
+    const missesBefore = getCacheStats().misses;
+    const hitsBefore = getCacheStats().hits;
+    collectSnapshot({ brainDir: tmpDir, nowMs: now });
+    assert.equal(getCacheStats().misses, missesBefore);
+    assert.equal(getCacheStats().hits, hitsBefore + 2);
+
+    // Search & CSV export
+    const filtered = filterSessions(snap1.sessions, { q: 'antigravity hub' });
+    assert.equal(filtered.length, 1);
+    const csv = sessionsToCsv(filtered);
+    assert.ok(csv.startsWith('conversationId,title,'));
+    assert.ok(csv.includes('Build Antigravity Hub'));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 
-test('dashboard server serves /api/health and /api/snapshot', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-good-ui-srv-'));
-  const srv = createDashboardServer({ port: 0, brainDir: tmpDir });
+test('alerts evaluate budget, high context, cache cooling and respect cooldown', () => {
+  const snap = {
+    summary: { today: { costUsd: 12.5 } },
+    activeSession: {
+      conversationId: 'c1',
+      title: 'Big Refactor',
+      contextPct: 88,
+      latestContextTokens: 880000,
+      cacheHealth: { state: 'cooling', ttlRemainingSec: 30 }
+    }
+  };
+  const cfg = {
+    alerts: {
+      enabled: true,
+      dailyBudgetUsd: 10,
+      contextWarnPct: 75,
+      cacheCoolingSec: 45,
+      desktopNotifications: true,
+      cooldownSec: 300
+    }
+  };
+
+  const alerts = evaluateAlerts(snap, cfg);
+  assert.equal(alerts.length, 3);
+  assert.ok(alerts.some((a) => a.id === 'daily_budget'));
+  assert.ok(alerts.some((a) => a.id.startsWith('context_crit_')));
+  assert.ok(alerts.some((a) => a.id.startsWith('cache_cooling_')));
+
+  const delivered = [];
+  const notifier = createAlertNotifier({ sender: (t, m) => delivered.push({ t, m }) });
+  const now = Date.now();
+  assert.equal(notifier.notify(alerts, cfg, now).length, 3);
+  // Within cooldown -> 0 re-sent
+  assert.equal(notifier.notify(alerts, cfg, now + 60_000).length, 0);
+  // Past cooldown -> 3 sent again
+  assert.equal(notifier.notify(alerts, cfg, now + 301_000).length, 3);
+  assert.equal(delivered.length, 6);
+});
+
+test('dashboard server serves health, snapshot, SSE stream, search, export, and config APIs', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hub-srv-'));
+  const configPath = path.join(tmpDir, 'hub-config.json');
+  const srv = createDashboardServer({ port: 0, brainDir: tmpDir, configPath });
   const info = await srv.start();
 
   try {
@@ -86,28 +237,66 @@ test('dashboard server serves /api/health and /api/snapshot', async () => {
     assert.equal(healthRes.status, 200);
     const health = await healthRes.json();
     assert.equal(health.ok, true);
+    assert.equal(health.name, 'antigravity-hub');
 
     const snapRes = await fetch(`${info.url}/api/snapshot`);
     assert.equal(snapRes.status, 200);
     const snap = await snapRes.json();
     assert.equal(snap.sessionCount, 0);
+    assert.ok(Array.isArray(snap.alerts));
+
+    const sessionsRes = await fetch(`${info.url}/api/sessions?q=test`);
+    assert.equal(sessionsRes.status, 200);
+    const sessionsData = await sessionsRes.json();
+    assert.equal(sessionsData.count, 0);
+
+    const csvRes = await fetch(`${info.url}/api/export?format=csv`);
+    assert.equal(csvRes.status, 200);
+    assert.ok(csvRes.headers.get('content-type').includes('text/csv'));
+
+    const jsonRes = await fetch(`${info.url}/api/export?format=json`);
+    assert.equal(jsonRes.status, 200);
+    const exported = await jsonRes.json();
+    assert.equal(exported.count, 0);
+
+    const postCfg = await fetch(`${info.url}/api/config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ alerts: { dailyBudgetUsd: 33 } })
+    });
+    assert.equal(postCfg.status, 200);
+    const savedCfg = await postCfg.json();
+    assert.equal(savedCfg.config.alerts.dailyBudgetUsd, 33);
+
+    // SSE stream sends initial snapshot event
+    const ac = new AbortController();
+    const sseRes = await fetch(`${info.url}/api/stream`, { signal: ac.signal });
+    assert.equal(sseRes.status, 200);
+    assert.ok(sseRes.headers.get('content-type').includes('text/event-stream'));
+    const reader = sseRes.body.getReader();
+    const { value } = await reader.read();
+    const chunk = Buffer.from(value).toString('utf8');
+    assert.ok(chunk.includes('event: snapshot') || chunk.includes('retry:'));
+    ac.abort();
 
     const htmlRes = await fetch(`${info.url}/`);
     assert.equal(htmlRes.status, 200);
     const html = await htmlRes.text();
-    assert.ok(html.includes('Antigravity Good UI'));
+    assert.ok(html.includes('Antigravity Hub'));
   } finally {
     await srv.stop();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
-test('injector builds Shadow DOM pill and expandable drawer script', () => {
+test('injector builds draggable SSE Shadow DOM HUD pill and cleans up legacy host', () => {
   const script = buildFloatingPillScript('http://127.0.0.1:3789');
+  assert.ok(script.includes('ag-hub-pill-host'));
   assert.ok(script.includes('ag-good-ui-pill-host'));
   assert.ok(script.includes('attachShadow'));
-  assert.ok(script.includes('drawer'));
-  assert.ok(script.includes('dCacheState'));
+  assert.ok(script.includes('pointerdown'));
+  assert.ok(script.includes('EventSource'));
+  assert.ok(script.includes('dBloat'));
   assert.ok(script.includes('http://127.0.0.1:3789'));
 });
 
@@ -131,13 +320,18 @@ test('cache advisor computes TTL warmth and detects model switches', () => {
   assert.ok(health.tips.some((t) => t.id === 'high_context'));
 });
 
-test('autostart creates and removes config cleanly on macOS/Windows/Linux (dryRun)', () => {
-  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-autostart-'));
+test('autostart creates new Antigravity Hub config and cleans up legacy antigravity-good-ui files (dryRun)', () => {
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hub-autostart-'));
   try {
     for (const platform of ['darwin', 'win32', 'linux']) {
+      const legacyPath = getAutostartConfigPath(platform, tmpHome, {}, LEGACY_LABELS[0]);
+      fs.mkdirSync(path.dirname(legacyPath), { recursive: true });
+      fs.writeFileSync(legacyPath, 'legacy', 'utf8');
+
       const enabled = enableAutostart({ platform, homeDir: tmpHome, dryRun: true, port: 3789 });
       assert.equal(enabled.enabled, true);
       assert.ok(fs.existsSync(enabled.configPath));
+      assert.equal(fs.existsSync(legacyPath), false);
       assert.equal(getAutostartStatus({ platform, homeDir: tmpHome }).enabled, true);
 
       const disabled = disableAutostart({ platform, homeDir: tmpHome, dryRun: true });

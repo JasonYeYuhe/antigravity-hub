@@ -85,6 +85,22 @@ function buildLaunchSpec(appPath, debugPort = 9222, platform = process.platform)
   };
 }
 
+function launchAntigravityWithCdp(options = {}) {
+  const platform = options.platform || process.platform;
+  const debugPort = Number(options.debugPort ?? 9222);
+  const clients = options.appPath ? [options.appPath] : detectInstalledClients(platform);
+  if (clients.length === 0) {
+    return { launched: false, error: 'No installed Antigravity client found.' };
+  }
+  const spec = buildLaunchSpec(clients[0], debugPort, platform);
+  if (options.dryRun) {
+    return { launched: true, dryRun: true, appPath: clients[0], debugPort, spec };
+  }
+  const child = spawn(spec.command, spec.args, { detached: true, stdio: 'ignore' });
+  child.unref();
+  return { launched: true, appPath: clients[0], debugPort, spec };
+}
+
 function openUrlInBrowser(url, platform = process.platform) {
   if (platform === 'darwin') {
     spawn('open', [url], { detached: true, stdio: 'ignore' }).unref();
@@ -104,5 +120,6 @@ module.exports = {
   getClientInstallCandidates,
   detectInstalledClients,
   buildLaunchSpec,
+  launchAntigravityWithCdp,
   openUrlInBrowser
 };

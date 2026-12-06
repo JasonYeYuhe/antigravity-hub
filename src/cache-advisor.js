@@ -6,7 +6,10 @@ const DEFAULT_CACHE_TTL_SEC = 300; // 5-minute typical prompt cache TTL
  * Analyze a session's turns to estimate prompt-cache warmth, detect cache-busting
  * events (model switches, cold-cache drops), and produce actionable tips.
  */
-function analyzeSessionCache(session, nowMs = Date.now(), ttlSec = DEFAULT_CACHE_TTL_SEC) {
+function analyzeSessionCache(session, nowMs = Date.now(), ttlSec = DEFAULT_CACHE_TTL_SEC, options = {}) {
+  const contextWarnPct = Number(options.contextWarnPct ?? 65);
+  const coolingThresholdSec = Math.min(ttlSec, Math.max(30, Number(options.coolingThresholdSec ?? 60)));
+
   if (!session || !Array.isArray(session.turns) || session.turns.length === 0) {
     return {
       state: 'cold',
@@ -23,7 +26,7 @@ function analyzeSessionCache(session, nowMs = Date.now(), ttlSec = DEFAULT_CACHE
   const lastTurn = turns[turns.length - 1];
   const idleSec = Math.max(0, Math.floor((nowMs - (lastTurn.timestampMs || nowMs)) / 1000));
   const ttlRemainingSec = Math.max(0, ttlSec - idleSec);
-  const state = ttlRemainingSec > 60 ? 'warm' : ttlRemainingSec > 0 ? 'cooling' : 'cold';
+  const state = ttlRemainingSec > coolingThresholdSec ? 'warm' : ttlRemainingSec > 0 ? 'cooling' : 'cold';
 
   let modelSwitches = 0;
   let cacheDrops = 0;
@@ -59,7 +62,7 @@ function analyzeSessionCache(session, nowMs = Date.now(), ttlSec = DEFAULT_CACHE
       en: `Prompt cache expires in ~${ttlRemainingSec}s — sending a follow-up now reuses cached prefix.`
     });
   }
-  if (session.contextPct >= 65) {
+  if (session.contextPct >= contextWarnPct) {
     tips.push({
       id: 'high_context',
       zh: `当前上下文已达 ${session.contextPct}%，建议阶段性使用 /compact 或新开会话以降低单轮未命中开销。`,
@@ -69,8 +72,8 @@ function analyzeSessionCache(session, nowMs = Date.now(), ttlSec = DEFAULT_CACHE
   if (cacheDrops > 0 && modelSwitches === 0) {
     tips.push({
       id: 'cache_drops',
-      zh: `检测到 ${cacheDrops} 次大上下文缓存未命中（通常由静置超 5 分钟或工具集变更引起）。`,
-      en: `Detected ${cacheDrops} large-context cache drop(s) (usually idle >5 min or tool/prompt changes).`
+      zh: `检测到 ${cacheDrops} 次大上下文缓存未命中（通常由静置超 ${Math.round(ttlSec / 60)} 分钟或工具集变更引起）。`,
+      en: `Detected ${cacheDrops} large-context cache drop(s) (usually idle >${Math.round(ttlSec / 60)} min or tool/prompt changes).`
     });
   }
 

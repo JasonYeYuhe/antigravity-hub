@@ -3,28 +3,55 @@
 const { discoverCdpTargets, evaluateInTarget } = require('./cdp');
 const { buildFloatingPillScript } = require('./injector');
 const { createDashboardServer } = require('./server');
+const { collectSnapshot } = require('./collector');
+const { loadConfig } = require('./config');
+const { evaluateAlerts, createAlertNotifier } = require('./alerts');
+const { launchAntigravityWithCdp } = require('./platform');
 
-const CHECK_HOST_EXPR = 'Boolean(document.getElementById("ag-good-ui-pill-host"))';
+const CHECK_HOST_EXPR = 'Boolean(document.getElementById("ag-hub-pill-host"))';
 
 /**
- * Start the dashboard server and continuously watch for Antigravity CDP windows,
- * automatically re-injecting the floating pill whenever Antigravity restarts or reloads.
+ * Start the Antigravity Hub server and continuously watch for Antigravity CDP windows,
+ * automatically re-injecting the floating HUD pill and sending threshold notifications.
  */
 async function startWatchDaemon(options = {}) {
-  const port = Number(options.port ?? 3789);
+  const config = loadConfig({ configPath: options.configPath });
+  const port = Number(options.port ?? config.port ?? 3789);
   const intervalMs = Math.max(2000, Number(options.intervalMs ?? 5000));
   const cdpPorts = options.cdpPorts;
   const onLog = typeof options.onLog === 'function' ? options.onLog : console.log;
+  const notifier = createAlertNotifier();
 
-  const srv = createDashboardServer({ port, brainDir: options.brainDir });
+  const srv = createDashboardServer({
+    port,
+    brainDir: options.brainDir,
+    configPath: options.configPath
+  });
   const info = await srv.start();
-  onLog(`[watch] Antigravity Good UI server listening at ${info.url}`);
+  onLog(`[watch] Antigravity Hub listening at ${info.url}`);
+
+  if (options.launch) {
+    const existing = await discoverCdpTargets(cdpPorts);
+    if (existing.length === 0) {
+      const launched = launchAntigravityWithCdp({ debugPort: config.cdpPort || 9222 });
+      if (launched.launched) {
+        onLog(`[watch] Launched Antigravity with CDP port ${launched.debugPort}: ${launched.appPath}`);
+      } else {
+        onLog(`[watch] Could not auto-launch Antigravity: ${launched.error}`);
+      }
+    }
+  }
 
   let busy = false;
   async function syncOnce() {
     if (busy) return { checked: 0, injected: 0 };
     busy = true;
     try {
+      const liveConfig = loadConfig({ configPath: options.configPath });
+      const snap = collectSnapshot({ brainDir: options.brainDir, config: liveConfig });
+      const alerts = evaluateAlerts(snap, liveConfig);
+      notifier.notify(alerts, liveConfig);
+
       const targets = await discoverCdpTargets(cdpPorts);
       let injected = 0;
       const script = buildFloatingPillScript(info.url);
@@ -35,13 +62,13 @@ async function startWatchDaemon(options = {}) {
           if (!exists) {
             await evaluateInTarget(target.webSocketDebuggerUrl, script, 4000);
             injected += 1;
-            onLog(`[watch] Injected pill into "${target.title || target.url}" (port ${target.port})`);
+            onLog(`[watch] Injected Antigravity Hub pill into "${target.title || target.url}" (port ${target.port})`);
           }
         } catch {
           // Window may be navigating or closing; retry on next tick
         }
       }
-      return { checked: targets.length, injected };
+      return { checked: targets.length, injected, alertCount: alerts.length };
     } finally {
       busy = false;
     }

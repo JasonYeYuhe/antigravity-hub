@@ -5,7 +5,8 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const LABEL = 'com.antigravity-good-ui.watch';
+const LABEL = 'com.antigravity-hub.watch';
+const LEGACY_LABELS = ['com.antigravity-good-ui.watch'];
 
 function xmlEscape(str) {
   return String(str)
@@ -15,15 +16,16 @@ function xmlEscape(str) {
     .replace(/"/g, '&quot;');
 }
 
-function getAutostartConfigPath(platform = process.platform, homeDir = os.homedir(), env = process.env) {
+function getAutostartConfigPath(platform = process.platform, homeDir = os.homedir(), env = process.env, label = LABEL) {
+  const fileBase = label === LABEL ? 'antigravity-hub' : 'antigravity-good-ui';
   if (platform === 'darwin') {
-    return path.join(homeDir, 'Library', 'LaunchAgents', `${LABEL}.plist`);
+    return path.join(homeDir, 'Library', 'LaunchAgents', `${label}.plist`);
   }
   if (platform === 'win32') {
     const appData = env.APPDATA || path.join(homeDir, 'AppData', 'Roaming');
-    return path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'antigravity-good-ui.vbs');
+    return path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', `${fileBase}.vbs`);
   }
-  return path.join(homeDir, '.config', 'systemd', 'user', 'antigravity-good-ui.service');
+  return path.join(homeDir, '.config', 'systemd', 'user', `${fileBase}.service`);
 }
 
 function buildAutostartFileContent(options = {}) {
@@ -34,7 +36,7 @@ function buildAutostartFileContent(options = {}) {
   const port = Number(options.port ?? 3789);
 
   if (platform === 'darwin') {
-    const logPath = path.join(homeDir, 'Library', 'Logs', 'antigravity-good-ui.log');
+    const logPath = path.join(homeDir, 'Library', 'Logs', 'antigravity-hub.log');
     return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -68,7 +70,7 @@ function buildAutostartFileContent(options = {}) {
   }
 
   return `[Unit]
-Description=Antigravity Good UI Watch Daemon
+Description=Antigravity Hub Watch Daemon
 After=default.target
 
 [Service]
@@ -81,6 +83,32 @@ WantedBy=default.target
 `;
 }
 
+function cleanupLegacyAutostart(options = {}) {
+  const platform = options.platform || process.platform;
+  const homeDir = options.homeDir || os.homedir();
+  const env = options.env || process.env;
+  const dryRun = Boolean(options.dryRun);
+  const removed = [];
+
+  for (const legacyLabel of LEGACY_LABELS) {
+    const legacyPath = getAutostartConfigPath(platform, homeDir, env, legacyLabel);
+    if (!fs.existsSync(legacyPath)) continue;
+    if (!dryRun && platform === 'darwin') {
+      const uid = typeof process.getuid === 'function' ? process.getuid() : '';
+      spawnSync('launchctl', ['bootout', `gui/${uid}`, legacyPath], { stdio: 'ignore' });
+    } else if (!dryRun && platform === 'linux') {
+      spawnSync('systemctl', ['--user', 'disable', '--now', 'antigravity-good-ui.service'], { stdio: 'ignore' });
+    }
+    try {
+      fs.unlinkSync(legacyPath);
+      removed.push(legacyPath);
+    } catch {
+      // ignore
+    }
+  }
+  return removed;
+}
+
 function enableAutostart(options = {}) {
   const platform = options.platform || process.platform;
   const homeDir = options.homeDir || os.homedir();
@@ -88,6 +116,8 @@ function enableAutostart(options = {}) {
   const dryRun = Boolean(options.dryRun);
   const configPath = getAutostartConfigPath(platform, homeDir, env);
   const content = buildAutostartFileContent({ ...options, platform, homeDir });
+
+  const legacyRemoved = cleanupLegacyAutostart({ platform, homeDir, env, dryRun });
 
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
   fs.writeFileSync(configPath, content, 'utf8');
@@ -100,11 +130,11 @@ function enableAutostart(options = {}) {
     serviceLoaded = res.status === 0;
   } else if (!dryRun && platform === 'linux') {
     spawnSync('systemctl', ['--user', 'daemon-reload'], { stdio: 'ignore' });
-    const res = spawnSync('systemctl', ['--user', 'enable', '--now', 'antigravity-good-ui.service'], { stdio: 'ignore' });
+    const res = spawnSync('systemctl', ['--user', 'enable', '--now', 'antigravity-hub.service'], { stdio: 'ignore' });
     serviceLoaded = res.status === 0;
   }
 
-  return { enabled: true, platform, configPath, serviceLoaded };
+  return { enabled: true, platform, configPath, serviceLoaded, legacyRemoved };
 }
 
 function disableAutostart(options = {}) {
@@ -118,13 +148,14 @@ function disableAutostart(options = {}) {
     const uid = typeof process.getuid === 'function' ? process.getuid() : '';
     spawnSync('launchctl', ['bootout', `gui/${uid}`, configPath], { stdio: 'ignore' });
   } else if (!dryRun && platform === 'linux') {
-    spawnSync('systemctl', ['--user', 'disable', '--now', 'antigravity-good-ui.service'], { stdio: 'ignore' });
+    spawnSync('systemctl', ['--user', 'disable', '--now', 'antigravity-hub.service'], { stdio: 'ignore' });
   }
 
   if (fs.existsSync(configPath)) {
     fs.unlinkSync(configPath);
   }
-  return { enabled: false, platform, configPath };
+  const legacyRemoved = cleanupLegacyAutostart({ platform, homeDir, env, dryRun });
+  return { enabled: false, platform, configPath, legacyRemoved };
 }
 
 function getAutostartStatus(options = {}) {
@@ -141,8 +172,10 @@ function getAutostartStatus(options = {}) {
 
 module.exports = {
   LABEL,
+  LEGACY_LABELS,
   getAutostartConfigPath,
   buildAutostartFileContent,
+  cleanupLegacyAutostart,
   enableAutostart,
   disableAutostart,
   getAutostartStatus

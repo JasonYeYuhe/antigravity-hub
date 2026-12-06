@@ -2,7 +2,7 @@
 
 /**
  * Reference API pricing (USD per 1M tokens) and context window limits.
- * Used purely for local cost estimation and context meter percentages.
+ * Supports user-defined pricingOverrides from config.json.
  */
 const MODEL_SPECS = [
   { match: /gemini[-_ ]?(4|3\.5|3)[-_ ]?pro|hydrogen|neon/i, label: 'Gemini Pro', contextWindow: 1000000, input: 1.25, cacheRead: 0.3125, output: 10.0 },
@@ -24,21 +24,42 @@ const DEFAULT_SPEC = {
   output: 10.0
 };
 
-function resolveModelSpec(modelName) {
+function matchOverride(raw, pricingOverrides) {
+  if (!pricingOverrides || typeof pricingOverrides !== 'object') return null;
+  const lower = raw.toLowerCase();
+  for (const [pattern, spec] of Object.entries(pricingOverrides)) {
+    if (!pattern || !spec) continue;
+    if (lower === pattern.toLowerCase() || lower.includes(pattern.toLowerCase())) {
+      return { ...DEFAULT_SPEC, ...spec, label: spec.label || raw };
+    }
+    try {
+      if (new RegExp(pattern, 'i').test(raw)) {
+        return { ...DEFAULT_SPEC, ...spec, label: spec.label || raw };
+      }
+    } catch {
+      // ignore invalid regex pattern
+    }
+  }
+  return null;
+}
+
+function resolveModelSpec(modelName, pricingOverrides = null) {
   const raw = String(modelName || '').trim();
   if (!raw) return DEFAULT_SPEC;
+  const custom = matchOverride(raw, pricingOverrides);
+  if (custom) return custom;
   for (const spec of MODEL_SPECS) {
     if (spec.match.test(raw)) return spec;
   }
   return { ...DEFAULT_SPEC, label: raw };
 }
 
-function getContextWindowForModel(modelName) {
-  return resolveModelSpec(modelName).contextWindow;
+function getContextWindowForModel(modelName, pricingOverrides = null) {
+  return resolveModelSpec(modelName, pricingOverrides).contextWindow;
 }
 
-function estimateCallCost({ model, inputTokens = 0, cacheReadTokens = 0, outputTokens = 0 }) {
-  const spec = resolveModelSpec(model);
+function estimateCallCost({ model, inputTokens = 0, cacheReadTokens = 0, outputTokens = 0, pricingOverrides = null }) {
+  const spec = resolveModelSpec(model, pricingOverrides);
   const inCost = (Math.max(0, inputTokens) / 1_000_000) * spec.input;
   const cacheCost = (Math.max(0, cacheReadTokens) / 1_000_000) * spec.cacheRead;
   const outCost = (Math.max(0, outputTokens) / 1_000_000) * spec.output;
