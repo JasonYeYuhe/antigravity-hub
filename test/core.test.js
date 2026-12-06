@@ -10,6 +10,7 @@ const { getAppDataDir, getClientInstallCandidates, buildLaunchSpec } = require('
 const { estimateCallCost, getContextWindowForModel } = require('../src/pricing');
 const { collectSnapshot } = require('../src/collector');
 const { createDashboardServer } = require('../src/server');
+const { buildFloatingPillScript } = require('../src/injector');
 
 test('platform resolves cross-platform paths and launch commands', () => {
   assert.equal(getAppDataDir({ ANTIGRAVITY_DATA_DIR: '/tmp/custom-agy' }), path.resolve('/tmp/custom-agy'));
@@ -97,4 +98,12 @@ test('dashboard server serves /api/health and /api/snapshot', async () => {
     await srv.stop();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('injector builds Shadow DOM pill and expandable drawer script', () => {
+  const script = buildFloatingPillScript('http://127.0.0.1:3789');
+  assert.ok(script.includes('ag-good-ui-pill-host'));
+  assert.ok(script.includes('attachShadow'));
+  assert.ok(script.includes('drawer'));
+  assert.ok(script.includes('http://127.0.0.1:3789'));
 });
