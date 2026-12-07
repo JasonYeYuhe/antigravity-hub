@@ -16,6 +16,9 @@ function buildFloatingPillScript(apiBaseUrl) {
     const POS_KEY = 'ag_hub_pill_pos_v1';
     const MIN_KEY = 'ag_hub_pill_min_v1';
 
+    if (typeof window.__agHubCleanup === 'function') {
+      try { window.__agHubCleanup(); } catch {}
+    }
     const existing = document.getElementById(HOST_ID);
     if (existing) existing.remove();
     const legacy = document.getElementById(LEGACY_ID);
@@ -31,7 +34,8 @@ function buildFloatingPillScript(apiBaseUrl) {
         * { box-sizing: border-box; }
         .wrap { display:flex; flex-direction:column; align-items:flex-end; gap:10px; }
         .drawer {
-          display:none; width:384px; max-height:76vh; overflow-y:auto;
+          display:none; position:fixed; z-index:2147483647;
+          width:min(384px, calc(100vw - 24px)); max-height:min(76vh, calc(100vh - 80px)); overflow-y:auto;
           background:rgba(18,20,26,0.95); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
           border:1px solid rgba(255,255,255,0.12); border-radius:14px;
           color:#f4f4f5; padding:14px 16px; box-shadow:0 18px 44px rgba(0,0,0,0.52);
@@ -144,7 +148,7 @@ function buildFloatingPillScript(apiBaseUrl) {
     const modeEl = shadow.getElementById('dMode');
 
     function clampPos(left, top) {
-      const rect = host.getBoundingClientRect();
+      const rect = pill.getBoundingClientRect();
       const w = Math.max(rect.width || 120, 60);
       const h = Math.max(rect.height || 36, 32);
       const maxL = Math.max(8, window.innerWidth - w - 8);
@@ -153,6 +157,33 @@ function buildFloatingPillScript(apiBaseUrl) {
         left: Math.min(maxL, Math.max(8, left)),
         top: Math.min(maxT, Math.max(8, top))
       };
+    }
+
+    function positionDrawer() {
+      if (!drawer.classList.contains('open')) return;
+      const pRect = pill.getBoundingClientRect();
+      const dRect = drawer.getBoundingClientRect();
+      const dW = dRect.width || Math.min(384, window.innerWidth - 24);
+      const dH = dRect.height || 360;
+      const pad = 12;
+      const gap = 10;
+
+      // Prefer right-aligned with pill when on right half, left-aligned when on left half, then clamp
+      let left = (pRect.left + pRect.width / 2) > (window.innerWidth / 2)
+        ? (pRect.right - dW)
+        : pRect.left;
+      left = Math.min(window.innerWidth - dW - pad, Math.max(pad, left));
+
+      // Prefer opening above pill if there is room (or more room above than below), then clamp
+      const spaceAbove = pRect.top - gap - pad;
+      const spaceBelow = window.innerHeight - pRect.bottom - gap - pad;
+      let top = (spaceAbove >= dH || spaceAbove >= spaceBelow)
+        ? (pRect.top - dH - gap)
+        : (pRect.bottom + gap);
+      top = Math.min(window.innerHeight - dH - pad, Math.max(pad, top));
+
+      drawer.style.left = Math.round(left) + 'px';
+      drawer.style.top = Math.round(top) + 'px';
     }
 
     function applySavedPos() {
@@ -168,13 +199,35 @@ function buildFloatingPillScript(apiBaseUrl) {
           host.style.top = clamped.top + 'px';
         }
       } catch {}
+      positionDrawer();
     }
 
     if (localStorage.getItem(MIN_KEY) === '1') {
       pill.classList.add('minimized');
     }
     applySavedPos();
-    window.addEventListener('resize', applySavedPos);
+
+    const onResize = () => applySavedPos();
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && drawer.classList.contains('open')) {
+        drawer.classList.remove('open');
+      }
+    };
+    const onDocPointerDown = (e) => {
+      if (!drawer.classList.contains('open')) return;
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      if (!path.includes(host)) {
+        drawer.classList.remove('open');
+      }
+    };
+    window.addEventListener('resize', onResize);
+    document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('pointerdown', onDocPointerDown, true);
+    window.__agHubCleanup = () => {
+      window.removeEventListener('resize', onResize);
+      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('pointerdown', onDocPointerDown, true);
+    };
 
     // Drag-to-move with click distinction
     let dragging = false;
@@ -209,6 +262,7 @@ function buildFloatingPillScript(apiBaseUrl) {
         host.style.bottom = 'auto';
         host.style.left = next.left + 'px';
         host.style.top = next.top + 'px';
+        positionDrawer();
       }
     });
 
@@ -217,12 +271,16 @@ function buildFloatingPillScript(apiBaseUrl) {
       dragging = false;
       try { pill.releasePointerCapture(e.pointerId); } catch {}
       if (moved) {
-        const rect = host.getBoundingClientRect();
+        const rect = pill.getBoundingClientRect();
         try {
           localStorage.setItem(POS_KEY, JSON.stringify({ left: Math.round(rect.left), top: Math.round(rect.top) }));
         } catch {}
+        positionDrawer();
       } else {
         drawer.classList.toggle('open');
+        if (drawer.classList.contains('open')) {
+          requestAnimationFrame(positionDrawer);
+        }
       }
     });
 
