@@ -120,7 +120,9 @@ function cmdSummary() {
   if (snap.quota?.weekly) {
     const w = snap.quota.weekly;
     const f = snap.quota.fiveHour;
-    console.log(`Weekly:   ${w.tokens.toLocaleString()} tokens ($${w.costUsd.toFixed(4)} / $${w.budgetUsd} · ${w.usedPct}% used) | 5H: $${f.costUsd.toFixed(4)} (${f.usedPct}%)`);
+    const fmtAt = (iso) => (iso ? new Date(iso).toLocaleString() : 'idle');
+    console.log(`5H Quota: ${f.tokens.toLocaleString()} tokens ($${f.costUsd.toFixed(4)} / $${f.budgetUsd} · ${f.usedPct}% used · resets ${fmtAt(f.nextResetAt)})`);
+    console.log(`Weekly:   ${w.tokens.toLocaleString()} tokens ($${w.costUsd.toFixed(4)} / $${w.budgetUsd} · ${w.usedPct}% used · resets ${fmtAt(w.nextResetAt)})`);
   }
   console.log(`Month:    ${(snap.summary.month.inputTokens + snap.summary.month.cacheReadTokens + snap.summary.month.outputTokens).toLocaleString()} tokens ($${snap.summary.month.costUsd.toFixed(4)})`);
   console.log(`All-Time: ${(snap.summary.all.inputTokens + snap.summary.all.cacheReadTokens + snap.summary.all.outputTokens).toLocaleString()} tokens ($${snap.summary.all.costUsd.toFixed(4)}, saved $${snap.summary.all.savedUsd.toFixed(4)})`);

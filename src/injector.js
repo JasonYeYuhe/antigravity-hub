@@ -363,14 +363,23 @@ function buildFloatingPillScript(apiBaseUrl) {
       return m > 0 ? m + 'm ' + String(r).padStart(2, '0') + 's' : r + 's';
     }
 
-    function fmtReset(sec, isZh) {
-      if (sec === null || sec === undefined || sec <= 0) return isZh ? '窗口空闲' : 'Idle';
+    function fmtReset(sec, isoAt, isZh) {
+      if (sec === null || sec === undefined || sec <= 0 || !isoAt) return isZh ? '窗口空闲' : 'Idle';
+      const dt = new Date(isoAt);
+      const hh = String(dt.getHours()).padStart(2, '0');
+      const mm = String(dt.getMinutes()).padStart(2, '0');
+      const timeStr = hh + ':' + mm;
       const d = Math.floor(sec / 86400);
       const h = Math.floor((sec % 86400) / 3600);
       const m = Math.floor((sec % 3600) / 60);
-      if (d > 0) return (isZh ? '约 ' : 'in ') + d + 'd ' + h + 'h';
-      if (h > 0) return (isZh ? '约 ' : 'in ') + h + 'h ' + m + 'm';
-      return (isZh ? '约 ' : 'in ') + Math.max(1, m) + 'm';
+      if (d > 0) {
+        const mon = dt.getMonth() + 1;
+        const day = dt.getDate();
+        const dateStr = isZh ? (mon + '/' + day + ' ' + timeStr) : (dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' ' + timeStr);
+        return (isZh ? '重置 ' : 'Resets ') + dateStr + ' (' + d + 'd ' + h + 'h)';
+      }
+      if (h > 0) return (isZh ? '重置 ' : 'Resets ') + timeStr + ' (' + h + 'h ' + m + 'm)';
+      return (isZh ? '重置 ' : 'Resets ') + timeStr + ' (' + Math.max(1, m) + 'm)';
     }
 
     function esc(s) {
@@ -445,7 +454,7 @@ function buildFloatingPillScript(apiBaseUrl) {
         shadow.getElementById('dFiveHourText').textContent = fh.budgetUsd > 0
           ? ('$' + fh.costUsd.toFixed(2) + ' / $' + fh.budgetUsd + ' · ' + fmtNum(fh.tokens))
           : ('$' + fh.costUsd.toFixed(2) + ' · ' + fmtNum(fh.tokens) + ' tok');
-        shadow.getElementById('dFiveHourReset').textContent = fmtReset(fh.nextResetSec, isZh);
+        shadow.getElementById('dFiveHourReset').textContent = fmtReset(fh.nextResetSec, fh.nextResetAt, isZh);
       }
 
       if (wq) {
@@ -460,7 +469,7 @@ function buildFloatingPillScript(apiBaseUrl) {
         shadow.getElementById('dWeeklyText').textContent = wq.budgetUsd > 0
           ? ('$' + wq.costUsd.toFixed(2) + ' / $' + wq.budgetUsd + ' · ' + fmtNum(wq.tokens))
           : ('$' + wq.costUsd.toFixed(2) + ' · ' + fmtNum(wq.tokens) + ' tok');
-        shadow.getElementById('dWeeklyReset').textContent = fmtReset(wq.nextResetSec, isZh);
+        shadow.getElementById('dWeeklyReset').textContent = fmtReset(wq.nextResetSec, wq.nextResetAt, isZh);
       }
 
       const ch = active && active.cacheHealth ? active.cacheHealth : null;

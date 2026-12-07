@@ -106,6 +106,25 @@ function fmtNum(n) {
   return String(num);
 }
 
+function fmtResetAt(sec, isoAt) {
+  if (sec === null || sec === undefined || sec <= 0 || !isoAt) return lang === 'zh' ? '窗口空闲' : 'Idle';
+  const dt = new Date(isoAt);
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const mm = String(dt.getMinutes()).padStart(2, '0');
+  const timeStr = `${hh}:${mm}`;
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  if (d > 0) {
+    const dateStr = lang === 'zh'
+      ? `${dt.getMonth() + 1}/${dt.getDate()} ${timeStr}`
+      : `${dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} ${timeStr}`;
+    return `${lang === 'zh' ? '重置' : 'Resets'} ${dateStr} (${d}d ${h}h)`;
+  }
+  if (h > 0) return `${lang === 'zh' ? '重置' : 'Resets'} ${timeStr} (${h}h ${m}m)`;
+  return `${lang === 'zh' ? '重置' : 'Resets'} ${timeStr} (${Math.max(1, m)}m)`;
+}
+
 function fmtUsd(n) {
   return '$' + (Number(n) || 0).toFixed(4);
 }
@@ -438,15 +457,15 @@ function renderSnapshot(data) {
     const wBar = document.getElementById('weeklyBar');
     wBar.style.width = `${Math.min(100, wq.usedPct || 0)}%`;
     wBar.className = 'budget-bar' + (wq.usedPct >= 90 ? ' crit' : wq.usedPct >= 70 ? ' warn' : '');
-    document.getElementById('weeklyMeta').textContent = `7D: ${wq.turns} turns · ${fmtNum(wq.tokens)} tok`;
+    document.getElementById('weeklyMeta').textContent = `7D: ${fmtResetAt(wq.nextResetSec, wq.nextResetAt)}`;
   }
   if (fh) {
     const fBar = document.getElementById('fiveHourBar');
     fBar.style.width = `${Math.min(100, fh.usedPct || 0)}%`;
     fBar.className = 'budget-bar' + (fh.usedPct >= 90 ? ' crit' : fh.usedPct >= 70 ? ' warn' : '');
     document.getElementById('fiveHourMeta').textContent = fh.budgetUsd > 0
-      ? `5H: $${fh.costUsd.toFixed(2)} / $${fh.budgetUsd} (${fh.usedPct}% · ${fh.remainingPct}% left)`
-      : `5H: $${fh.costUsd.toFixed(2)} · ${fmtNum(fh.tokens)} tok`;
+      ? `5H: $${fh.costUsd.toFixed(2)} / $${fh.budgetUsd} (${fh.usedPct}%) · ${fmtResetAt(fh.nextResetSec, fh.nextResetAt)}`
+      : `5H: $${fh.costUsd.toFixed(2)} · ${fmtResetAt(fh.nextResetSec, fh.nextResetAt)}`;
   }
 
   document.getElementById('allTokens').textContent = fmtNum((a.inputTokens || 0) + (a.cacheReadTokens || 0) + (a.outputTokens || 0));
