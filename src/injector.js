@@ -112,6 +112,11 @@ function buildFloatingPillScript(apiBaseUrl) {
           <div id="dAlerts"></div>
           <div class="bar-wrap"><div class="bar" id="dBar" style="width:0%"></div></div>
           <div class="row"><span id="dCtxText">0 / 0</span><span id="dCtxPct">0.0%</span></div>
+          <div class="sec" id="dQuotaSec">
+            <div class="row"><span class="sec-title" id="lblWeekly" style="margin:0">Weekly Quota (7D)</span><span id="dWeeklyPct">0%</span></div>
+            <div class="bar-wrap"><div class="bar" id="dWeeklyBar" style="width:0%"></div></div>
+            <div class="row muted"><span id="dWeeklyText">$0.00 / $50</span><span id="dFiveHourText">5H: $0.00</span></div>
+          </div>
           <div class="cache-bar" id="dCacheBar">
             <span id="dCacheState">Cache --</span>
             <span id="dCacheHit">Hit --%</span>
@@ -161,6 +166,7 @@ function buildFloatingPillScript(apiBaseUrl) {
       shadow.getElementById('lblSaved').textContent = isZh ? '缓存省下' : 'Saved';
       shadow.getElementById('lblBloat').textContent = isZh ? '上下文膨胀 / 耗时工具' : 'Context Bloat / Top Tools';
       shadow.getElementById('lblModels').textContent = isZh ? '按模型统计' : 'Models';
+      shadow.getElementById('lblWeekly').textContent = isZh ? '每周额度 (7D)' : 'Weekly Quota (7D)';
     }
 
     langBtn.addEventListener('click', () => {
@@ -370,10 +376,17 @@ function buildFloatingPillScript(apiBaseUrl) {
       const lvl = pct >= 85 ? ' crit' : pct >= 60 ? ' warn' : '';
       const alerts = Array.isArray(data.alerts) ? data.alerts : [];
 
+      const wq = data.quota && data.quota.weekly ? data.quota.weekly : null;
+      const fh = data.quota && data.quota.fiveHour ? data.quota.fiveHour : null;
+
       pctEl.textContent = (isZh ? '上下文 ' : 'Ctx ') + pct.toFixed(1) + '%';
-      costEl.textContent = isZh
-        ? ('今日 $' + (data.summary?.today?.costUsd ?? 0).toFixed(2))
-        : ('$' + (data.summary?.today?.costUsd ?? 0).toFixed(2) + ' today');
+      if (wq && wq.budgetUsd > 0) {
+        costEl.textContent = (isZh ? '周 ' : '7D ') + Math.round(wq.usedPct) + '% · $' + (data.summary?.today?.costUsd ?? 0).toFixed(2);
+      } else {
+        costEl.textContent = isZh
+          ? ('今日 $' + (data.summary?.today?.costUsd ?? 0).toFixed(2))
+          : ('$' + (data.summary?.today?.costUsd ?? 0).toFixed(2) + ' today');
+      }
       dot.className = 'dot' + lvl;
       pill.classList.toggle('alert-ring', alerts.length > 0);
 
@@ -403,6 +416,23 @@ function buildFloatingPillScript(apiBaseUrl) {
       dBar.className = 'bar' + lvl;
       shadow.getElementById('dCtxText').textContent = active ? (fmtNum(active.latestContextTokens) + ' / ' + fmtNum(active.contextWindow)) : '0 / 0';
       shadow.getElementById('dCtxPct').textContent = pct.toFixed(1) + '%';
+
+      if (wq) {
+        const wPct = Math.min(100, Number(wq.usedPct) || 0);
+        const wLvl = wPct >= 90 ? ' crit' : wPct >= 70 ? ' warn' : '';
+        const wBar = shadow.getElementById('dWeeklyBar');
+        wBar.style.width = wPct + '%';
+        wBar.className = 'bar' + wLvl;
+        shadow.getElementById('dWeeklyPct').textContent = wq.budgetUsd > 0
+          ? (wPct.toFixed(1) + '% ' + (isZh ? '已用' : 'used'))
+          : (fmtNum(wq.tokens) + ' tok');
+        shadow.getElementById('dWeeklyText').textContent = wq.budgetUsd > 0
+          ? ('$' + wq.costUsd.toFixed(2) + ' / $' + wq.budgetUsd + ' · ' + fmtNum(wq.tokens))
+          : ('$' + wq.costUsd.toFixed(2) + ' · ' + fmtNum(wq.tokens) + ' tok');
+        shadow.getElementById('dFiveHourText').textContent = fh
+          ? ('5H: $' + fh.costUsd.toFixed(2) + (fh.budgetUsd > 0 ? (' (' + Math.round(fh.usedPct) + '%)') : ''))
+          : '';
+      }
 
       const ch = active && active.cacheHealth ? active.cacheHealth : null;
       const cacheBar = shadow.getElementById('dCacheBar');

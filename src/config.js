@@ -9,6 +9,10 @@ const DEFAULT_CONFIG = Object.freeze({
   cdpPort: 9222,
   lang: 'en',
   cacheTtlSec: 300,
+  quota: {
+    weeklyBudgetUsd: 50,
+    fiveHourBudgetUsd: 10
+  },
   alerts: {
     enabled: true,
     dailyBudgetUsd: 10,
@@ -57,6 +61,7 @@ function sanitizePricingOverrides(raw) {
 
 function mergeConfig(partial = {}) {
   const rawAlerts = partial.alerts && typeof partial.alerts === 'object' ? partial.alerts : {};
+  const rawQuota = partial.quota && typeof partial.quota === 'object' ? partial.quota : {};
   const rawLang = String(partial.lang || DEFAULT_CONFIG.lang).toLowerCase();
   const lang = rawLang === 'zh' || rawLang === 'zh-cn' ? 'zh' : 'en';
   return {
@@ -64,6 +69,10 @@ function mergeConfig(partial = {}) {
     cdpPort: Math.round(clampNumber(partial.cdpPort, DEFAULT_CONFIG.cdpPort, 1024, 65535)),
     lang,
     cacheTtlSec: Math.round(clampNumber(partial.cacheTtlSec, DEFAULT_CONFIG.cacheTtlSec, 30, 86400)),
+    quota: {
+      weeklyBudgetUsd: clampNumber(rawQuota.weeklyBudgetUsd, DEFAULT_CONFIG.quota.weeklyBudgetUsd, 0, 100000),
+      fiveHourBudgetUsd: clampNumber(rawQuota.fiveHourBudgetUsd, DEFAULT_CONFIG.quota.fiveHourBudgetUsd, 0, 100000)
+    },
     alerts: {
       enabled: rawAlerts.enabled !== undefined ? Boolean(rawAlerts.enabled) : DEFAULT_CONFIG.alerts.enabled,
       dailyBudgetUsd: clampNumber(rawAlerts.dailyBudgetUsd, DEFAULT_CONFIG.alerts.dailyBudgetUsd, 0, 100000),

@@ -392,6 +392,9 @@ test('collector computes per-model avgTokPerSec and avgDurationSec from turn tim
     const snap = collectSnapshot({ brainDir: tmpDir, noCache: true });
     assert.equal(snap.models[0].avgDurationSec, 4);
     assert.equal(snap.models[0].avgTokPerSec, 100);
+    assert.equal(snap.quota.weekly.turns, 1);
+    assert.equal(snap.quota.fiveHour.turns, 1);
+    assert.ok(snap.quota.weekly.budgetUsd > 0);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

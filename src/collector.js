@@ -425,6 +425,21 @@ function collectSnapshot(options = {}) {
     today: { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, costUsd: 0, savedUsd: 0, turns: 0 }
   };
 
+  const FIVE_HOURS_MS = 5 * 3600 * 1000;
+  const SEVEN_DAYS_MS = 7 * 86400 * 1000;
+  const fiveHourCutoff = now - FIVE_HOURS_MS;
+  const weeklyCutoff = now - SEVEN_DAYS_MS;
+  const makeQuotaAcc = () => ({
+    inputTokens: 0,
+    cacheReadTokens: 0,
+    outputTokens: 0,
+    costUsd: 0,
+    turns: 0,
+    oldestTs: null
+  });
+  const fiveHourAcc = makeQuotaAcc();
+  const weeklyAcc = makeQuotaAcc();
+
   const modelMap = new Map();
   const dailyMap = new Map();
   const globalToolMap = new Map();
@@ -452,6 +467,27 @@ function collectSnapshot(options = {}) {
         b.outputTokens += turn.outputTokens;
         b.costUsd += turn.costUsd;
         b.turns += 1;
+      }
+
+      if (turn.timestampMs >= weeklyCutoff && turn.timestampMs <= now + 60_000) {
+        weeklyAcc.inputTokens += turn.inputTokens;
+        weeklyAcc.cacheReadTokens += turn.cacheReadTokens;
+        weeklyAcc.outputTokens += turn.outputTokens;
+        weeklyAcc.costUsd += turn.costUsd;
+        weeklyAcc.turns += 1;
+        if (weeklyAcc.oldestTs === null || turn.timestampMs < weeklyAcc.oldestTs) {
+          weeklyAcc.oldestTs = turn.timestampMs;
+        }
+      }
+      if (turn.timestampMs >= fiveHourCutoff && turn.timestampMs <= now + 60_000) {
+        fiveHourAcc.inputTokens += turn.inputTokens;
+        fiveHourAcc.cacheReadTokens += turn.cacheReadTokens;
+        fiveHourAcc.outputTokens += turn.outputTokens;
+        fiveHourAcc.costUsd += turn.costUsd;
+        fiveHourAcc.turns += 1;
+        if (fiveHourAcc.oldestTs === null || turn.timestampMs < fiveHourAcc.oldestTs) {
+          fiveHourAcc.oldestTs = turn.timestampMs;
+        }
       }
 
       const mKey = turn.model || 'legacy-unrecorded';
@@ -547,6 +583,34 @@ function collectSnapshot(options = {}) {
       }
     : null;
 
+  const finalizeQuota = (acc, windowMs, budgetUsd) => {
+    const tokens = acc.inputTokens + acc.cacheReadTokens + acc.outputTokens;
+    const costUsd = Number(acc.costUsd.toFixed(4));
+    const cap = Number(budgetUsd) || 0;
+    const usedPct = cap > 0 ? Math.min(100, Number(((costUsd / cap) * 100).toFixed(1))) : 0;
+    const remainingPct = cap > 0 ? Math.max(0, Number((100 - usedPct).toFixed(1))) : 100;
+    const nextResetAt = acc.oldestTs !== null ? new Date(acc.oldestTs + windowMs).toISOString() : null;
+    const nextResetSec = acc.oldestTs !== null ? Math.max(0, Math.floor((acc.oldestTs + windowMs - now) / 1000)) : null;
+    return {
+      tokens,
+      inputTokens: acc.inputTokens,
+      cacheReadTokens: acc.cacheReadTokens,
+      outputTokens: acc.outputTokens,
+      turns: acc.turns,
+      costUsd,
+      budgetUsd: cap,
+      usedPct,
+      remainingPct,
+      nextResetAt,
+      nextResetSec
+    };
+  };
+
+  const quota = {
+    fiveHour: finalizeQuota(fiveHourAcc, FIVE_HOURS_MS, config.quota?.fiveHourBudgetUsd ?? 10),
+    weekly: finalizeQuota(weeklyAcc, SEVEN_DAYS_MS, config.quota?.weeklyBudgetUsd ?? 50)
+  };
+
   return {
     generatedAt: new Date(now).toISOString(),
     brainDir,
@@ -559,6 +623,7 @@ function collectSnapshot(options = {}) {
       month: { ...summary.month, costUsd: Number(summary.month.costUsd.toFixed(4)) },
       today: { ...summary.today, costUsd: Number(summary.today.costUsd.toFixed(4)) }
     },
+    quota,
     models,
     tools: globalTools,
     heatmap,

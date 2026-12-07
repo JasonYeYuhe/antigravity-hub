@@ -72,6 +72,7 @@ function createDashboardServer(options = {}) {
     snapshot.config = {
       lang: config.lang,
       cacheTtlSec: config.cacheTtlSec,
+      quota: config.quota,
       alerts: config.alerts
     };
     return snapshot;

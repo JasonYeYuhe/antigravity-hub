@@ -117,6 +117,11 @@ function cmdSummary() {
     }
   }
   console.log(`Today:    ${(snap.summary.today.inputTokens + snap.summary.today.cacheReadTokens + snap.summary.today.outputTokens).toLocaleString()} tokens ($${snap.summary.today.costUsd.toFixed(4)})`);
+  if (snap.quota?.weekly) {
+    const w = snap.quota.weekly;
+    const f = snap.quota.fiveHour;
+    console.log(`Weekly:   ${w.tokens.toLocaleString()} tokens ($${w.costUsd.toFixed(4)} / $${w.budgetUsd} · ${w.usedPct}% used) | 5H: $${f.costUsd.toFixed(4)} (${f.usedPct}%)`);
+  }
   console.log(`Month:    ${(snap.summary.month.inputTokens + snap.summary.month.cacheReadTokens + snap.summary.month.outputTokens).toLocaleString()} tokens ($${snap.summary.month.costUsd.toFixed(4)})`);
   console.log(`All-Time: ${(snap.summary.all.inputTokens + snap.summary.all.cacheReadTokens + snap.summary.all.outputTokens).toLocaleString()} tokens ($${snap.summary.all.costUsd.toFixed(4)}, saved $${snap.summary.all.savedUsd.toFixed(4)})`);
   if (alerts.length > 0) {
