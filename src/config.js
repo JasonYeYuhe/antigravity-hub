@@ -7,6 +7,7 @@ const path = require('path');
 const DEFAULT_CONFIG = Object.freeze({
   port: 3789,
   cdpPort: 9222,
+  lang: 'en',
   cacheTtlSec: 300,
   alerts: {
     enabled: true,
@@ -56,9 +57,12 @@ function sanitizePricingOverrides(raw) {
 
 function mergeConfig(partial = {}) {
   const rawAlerts = partial.alerts && typeof partial.alerts === 'object' ? partial.alerts : {};
+  const rawLang = String(partial.lang || DEFAULT_CONFIG.lang).toLowerCase();
+  const lang = rawLang === 'zh' || rawLang === 'zh-cn' ? 'zh' : 'en';
   return {
     port: Math.round(clampNumber(partial.port, DEFAULT_CONFIG.port, 0, 65535)),
     cdpPort: Math.round(clampNumber(partial.cdpPort, DEFAULT_CONFIG.cdpPort, 1024, 65535)),
+    lang,
     cacheTtlSec: Math.round(clampNumber(partial.cacheTtlSec, DEFAULT_CONFIG.cacheTtlSec, 30, 86400)),
     alerts: {
       enabled: rawAlerts.enabled !== undefined ? Boolean(rawAlerts.enabled) : DEFAULT_CONFIG.alerts.enabled,

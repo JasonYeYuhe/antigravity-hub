@@ -77,7 +77,7 @@ const I18N = {
   }
 };
 
-let lang = localStorage.getItem('ag_hub_lang') || localStorage.getItem('ag_good_ui_lang') || 'zh';
+let lang = localStorage.getItem('ag_hub_lang') || localStorage.getItem('ag_good_ui_lang') || 'en';
 let theme = localStorage.getItem('ag_hub_theme') || localStorage.getItem('ag_good_ui_theme') || 'dark';
 let selectedSessionId = null;
 let selectedSessionDetail = null;
@@ -361,6 +361,11 @@ function renderSessionsTable() {
 
 function renderSnapshot(data) {
   latestSnapshot = data;
+  if (data && data.config && (data.config.lang === 'en' || data.config.lang === 'zh') && data.config.lang !== lang) {
+    lang = data.config.lang;
+    localStorage.setItem('ag_hub_lang', lang);
+    applyI18n();
+  }
   renderAlerts(data.alerts || []);
 
   const select = document.getElementById('sessionSelect');
@@ -556,6 +561,11 @@ document.getElementById('langBtn').addEventListener('click', () => {
   localStorage.setItem('ag_hub_lang', lang);
   applyI18n();
   if (latestSnapshot) renderSnapshot(latestSnapshot);
+  fetch('/api/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ lang })
+  }).catch(() => {});
 });
 
 document.getElementById('themeBtn').addEventListener('click', () => {

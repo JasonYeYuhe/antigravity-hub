@@ -70,6 +70,7 @@ function createDashboardServer(options = {}) {
     const snapshot = collectSnapshot({ brainDir, config });
     snapshot.alerts = evaluateAlerts(snapshot, config);
     snapshot.config = {
+      lang: config.lang,
       cacheTtlSec: config.cacheTtlSec,
       alerts: config.alerts
     };

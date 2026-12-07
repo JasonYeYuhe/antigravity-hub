@@ -15,6 +15,7 @@ function buildFloatingPillScript(apiBaseUrl) {
     const LEGACY_ID = 'ag-good-ui-pill-host';
     const POS_KEY = 'ag_hub_pill_pos_v1';
     const MIN_KEY = 'ag_hub_pill_min_v1';
+    const LANG_KEY = 'ag_hub_lang';
 
     if (typeof window.__agHubCleanup === 'function') {
       try { window.__agHubCleanup(); } catch {}
@@ -100,6 +101,7 @@ function buildFloatingPillScript(apiBaseUrl) {
           <div class="d-head">
             <div class="d-title">Antigravity Hub <span class="d-badge" id="dMode">SSE</span></div>
             <div class="d-actions">
+              <button class="icon-btn" id="langToggle" type="button" title="Switch language">EN / 中文</button>
               <button class="icon-btn" id="openFull" type="button">Full Hub ↗</button>
               <button class="icon-btn" id="minBtn" type="button" title="Collapse pill">−</button>
               <button class="icon-btn" id="closeDrawer" type="button">×</button>
@@ -116,16 +118,16 @@ function buildFloatingPillScript(apiBaseUrl) {
           </div>
           <div id="dTips"></div>
           <div class="kv-grid">
-            <div class="kv"><div class="kv-label">Today</div><div class="kv-val" id="dToday">$0.00</div></div>
-            <div class="kv"><div class="kv-label">Month</div><div class="kv-val" id="dMonth">$0.00</div></div>
-            <div class="kv"><div class="kv-label">Saved</div><div class="kv-val" id="dSaved">$0.00</div></div>
+            <div class="kv"><div class="kv-label" id="lblToday">Today</div><div class="kv-val" id="dToday">$0.00</div></div>
+            <div class="kv"><div class="kv-label" id="lblMonth">Month</div><div class="kv-val" id="dMonth">$0.00</div></div>
+            <div class="kv"><div class="kv-label" id="lblSaved">Saved</div><div class="kv-val" id="dSaved">$0.00</div></div>
           </div>
           <div class="sec" id="dBloatSec" style="display:none">
-            <div class="sec-title">Context Bloat / Top Tools</div>
+            <div class="sec-title" id="lblBloat">Context Bloat / Top Tools</div>
             <div id="dBloat"></div>
           </div>
           <div class="sec">
-            <div class="sec-title">Models</div>
+            <div class="sec-title" id="lblModels">Models</div>
             <div id="dModels"></div>
           </div>
         </div>
@@ -146,6 +148,33 @@ function buildFloatingPillScript(apiBaseUrl) {
     const pctEl = shadow.getElementById('pct');
     const costEl = shadow.getElementById('cost');
     const modeEl = shadow.getElementById('dMode');
+    const langBtn = shadow.getElementById('langToggle');
+    let lang = localStorage.getItem(LANG_KEY) || 'en';
+    let lastData = null;
+
+    function applyLangLabels() {
+      const isZh = lang === 'zh';
+      langBtn.textContent = isZh ? 'EN' : '中文';
+      shadow.getElementById('openFull').textContent = isZh ? '完整看板 ↗' : 'Full Hub ↗';
+      shadow.getElementById('lblToday').textContent = isZh ? '今日' : 'Today';
+      shadow.getElementById('lblMonth').textContent = isZh ? '本月' : 'Month';
+      shadow.getElementById('lblSaved').textContent = isZh ? '缓存省下' : 'Saved';
+      shadow.getElementById('lblBloat').textContent = isZh ? '上下文膨胀 / 耗时工具' : 'Context Bloat / Top Tools';
+      shadow.getElementById('lblModels').textContent = isZh ? '按模型统计' : 'Models';
+    }
+
+    langBtn.addEventListener('click', () => {
+      lang = lang === 'zh' ? 'en' : 'zh';
+      try { localStorage.setItem(LANG_KEY, lang); } catch {}
+      applyLangLabels();
+      if (lastData) applySnapshot(lastData);
+      fetch(apiBase + '/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lang })
+      }).catch(() => {});
+    });
+    applyLangLabels();
 
     function clampPos(left, top) {
       const rect = pill.getBoundingClientRect();
@@ -311,7 +340,9 @@ function buildFloatingPillScript(apiBaseUrl) {
     }
 
     function fmtModel(name) {
-      if (!name || name === 'legacy-unrecorded' || name === 'unknown') return '旧版未记录模型';
+      if (!name || name === 'legacy-unrecorded' || name === 'unknown') {
+        return lang === 'zh' ? '旧版未记录模型' : 'Legacy (unrecorded)';
+      }
       return name;
     }
 
@@ -327,27 +358,44 @@ function buildFloatingPillScript(apiBaseUrl) {
     }
 
     function applySnapshot(data) {
+      lastData = data;
+      if (data && data.config && (data.config.lang === 'en' || data.config.lang === 'zh') && data.config.lang !== lang) {
+        lang = data.config.lang;
+        try { localStorage.setItem(LANG_KEY, lang); } catch {}
+        applyLangLabels();
+      }
+      const isZh = lang === 'zh';
       const active = data.activeSession;
       const pct = active ? active.contextPct : 0;
       const lvl = pct >= 85 ? ' crit' : pct >= 60 ? ' warn' : '';
       const alerts = Array.isArray(data.alerts) ? data.alerts : [];
 
-      pctEl.textContent = 'Ctx ' + pct.toFixed(1) + '%';
-      costEl.textContent = '$' + (data.summary?.today?.costUsd ?? 0).toFixed(2) + ' today';
+      pctEl.textContent = (isZh ? '上下文 ' : 'Ctx ') + pct.toFixed(1) + '%';
+      costEl.textContent = isZh
+        ? ('今日 $' + (data.summary?.today?.costUsd ?? 0).toFixed(2))
+        : ('$' + (data.summary?.today?.costUsd ?? 0).toFixed(2) + ' today');
       dot.className = 'dot' + lvl;
       pill.classList.toggle('alert-ring', alerts.length > 0);
 
-      shadow.getElementById('sessionName').textContent = active ? (active.title + ' · ' + fmtModel(active.primaryModel)) : 'No active session';
+      shadow.getElementById('sessionName').textContent = active
+        ? (active.title + ' · ' + fmtModel(active.primaryModel))
+        : (isZh ? '暂无活动会话' : 'No active session');
 
       const rollupEl = shadow.getElementById('dRollup');
       if (active && active.rollup && active.rollup.subagentCount > 0) {
-        rollupEl.innerHTML = '<span class="rollup-pill">+' + active.rollup.subagentCount + ' Subagent · Task Total $' + active.rollup.totalCostUsd.toFixed(2) + '</span>';
+        rollupEl.innerHTML = isZh
+          ? ('<span class="rollup-pill">+' + active.rollup.subagentCount + ' 子代理 · 任务总计 $' + active.rollup.totalCostUsd.toFixed(2) + '</span>')
+          : ('<span class="rollup-pill">+' + active.rollup.subagentCount + ' Subagent · Task Total $' + active.rollup.totalCostUsd.toFixed(2) + '</span>');
       } else {
         rollupEl.innerHTML = '';
       }
 
       shadow.getElementById('dAlerts').innerHTML = alerts.slice(0, 2).map((a) =>
-        '<div class="alert-item ' + (a.level === 'crit' ? 'crit' : '') + '"><b>' + esc(a.titleZh || a.titleEn) + '</b>: ' + esc(a.messageZh || a.messageEn) + '</div>'
+        '<div class="alert-item ' + (a.level === 'crit' ? 'crit' : '') + '"><b>' +
+          esc(isZh ? (a.titleZh || a.titleEn) : (a.titleEn || a.titleZh)) +
+          '</b>: ' +
+          esc(isZh ? (a.messageZh || a.messageEn) : (a.messageEn || a.messageZh)) +
+        '</div>'
       ).join('');
 
       const dBar = shadow.getElementById('dBar');
@@ -360,13 +408,17 @@ function buildFloatingPillScript(apiBaseUrl) {
       const cacheBar = shadow.getElementById('dCacheBar');
       if (ch) {
         cacheBar.className = 'cache-bar ' + ch.state;
-        const label = ch.state === 'warm' ? ('缓存热态 · 剩余 ' + fmtTtl(ch.ttlRemainingSec))
-          : ch.state === 'cooling' ? ('缓存即将过期 · ' + fmtTtl(ch.ttlRemainingSec))
-          : '缓存已冷却 (Cold)';
+        const label = isZh
+          ? (ch.state === 'warm' ? ('缓存热态 · 剩余 ' + fmtTtl(ch.ttlRemainingSec))
+            : ch.state === 'cooling' ? ('缓存即将过期 · ' + fmtTtl(ch.ttlRemainingSec))
+            : '缓存已冷却')
+          : (ch.state === 'warm' ? ('Cache Warm · ' + fmtTtl(ch.ttlRemainingSec) + ' left')
+            : ch.state === 'cooling' ? ('Cache Expiring · ' + fmtTtl(ch.ttlRemainingSec))
+            : 'Cache Cold');
         shadow.getElementById('dCacheState').textContent = label;
-        shadow.getElementById('dCacheHit').textContent = '命中 ' + ch.hitRate + '%';
+        shadow.getElementById('dCacheHit').textContent = (isZh ? '命中 ' : 'Hit ') + ch.hitRate + '%';
         shadow.getElementById('dTips').innerHTML = (ch.tips || []).slice(0, 2).map((t) =>
-          '<div class="tip">' + esc(t.zh || t.en) + '</div>'
+          '<div class="tip">' + esc(isZh ? (t.zh || t.en) : (t.en || t.zh)) + '</div>'
         ).join('');
       }
 
