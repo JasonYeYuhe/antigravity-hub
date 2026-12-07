@@ -113,9 +113,12 @@ function buildFloatingPillScript(apiBaseUrl) {
           <div class="bar-wrap"><div class="bar" id="dBar" style="width:0%"></div></div>
           <div class="row"><span id="dCtxText">0 / 0</span><span id="dCtxPct">0.0%</span></div>
           <div class="sec" id="dQuotaSec">
-            <div class="row"><span class="sec-title" id="lblWeekly" style="margin:0">Weekly Quota (7D)</span><span id="dWeeklyPct">0%</span></div>
+            <div class="row"><span class="sec-title" id="lblFiveHour" style="margin:0">5H Quota</span><span id="dFiveHourPct">0%</span></div>
+            <div class="bar-wrap"><div class="bar" id="dFiveHourBar" style="width:0%"></div></div>
+            <div class="row muted"><span id="dFiveHourText">$0.00 / $10</span><span id="dFiveHourReset">—</span></div>
+            <div class="row" style="margin-top:8px"><span class="sec-title" id="lblWeekly" style="margin:0">Weekly Quota (7D)</span><span id="dWeeklyPct">0%</span></div>
             <div class="bar-wrap"><div class="bar" id="dWeeklyBar" style="width:0%"></div></div>
-            <div class="row muted"><span id="dWeeklyText">$0.00 / $50</span><span id="dFiveHourText">5H: $0.00</span></div>
+            <div class="row muted"><span id="dWeeklyText">$0.00 / $50</span><span id="dWeeklyReset">—</span></div>
           </div>
           <div class="cache-bar" id="dCacheBar">
             <span id="dCacheState">Cache --</span>
@@ -166,6 +169,7 @@ function buildFloatingPillScript(apiBaseUrl) {
       shadow.getElementById('lblSaved').textContent = isZh ? '缓存省下' : 'Saved';
       shadow.getElementById('lblBloat').textContent = isZh ? '上下文膨胀 / 耗时工具' : 'Context Bloat / Top Tools';
       shadow.getElementById('lblModels').textContent = isZh ? '按模型统计' : 'Models';
+      shadow.getElementById('lblFiveHour').textContent = isZh ? '5 小时额度 (5H)' : '5-Hour Quota (5H)';
       shadow.getElementById('lblWeekly').textContent = isZh ? '每周额度 (7D)' : 'Weekly Quota (7D)';
     }
 
@@ -359,6 +363,16 @@ function buildFloatingPillScript(apiBaseUrl) {
       return m > 0 ? m + 'm ' + String(r).padStart(2, '0') + 's' : r + 's';
     }
 
+    function fmtReset(sec, isZh) {
+      if (sec === null || sec === undefined || sec <= 0) return isZh ? '窗口空闲' : 'Idle';
+      const d = Math.floor(sec / 86400);
+      const h = Math.floor((sec % 86400) / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      if (d > 0) return (isZh ? '约 ' : 'in ') + d + 'd ' + h + 'h';
+      if (h > 0) return (isZh ? '约 ' : 'in ') + h + 'h ' + m + 'm';
+      return (isZh ? '约 ' : 'in ') + Math.max(1, m) + 'm';
+    }
+
     function esc(s) {
       return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
@@ -380,7 +394,9 @@ function buildFloatingPillScript(apiBaseUrl) {
       const fh = data.quota && data.quota.fiveHour ? data.quota.fiveHour : null;
 
       pctEl.textContent = (isZh ? '上下文 ' : 'Ctx ') + pct.toFixed(1) + '%';
-      if (wq && wq.budgetUsd > 0) {
+      if (fh && fh.budgetUsd > 0 && wq && wq.budgetUsd > 0) {
+        costEl.textContent = '5H ' + Math.round(fh.usedPct) + '% · 7D ' + Math.round(wq.usedPct) + '%';
+      } else if (wq && wq.budgetUsd > 0) {
         costEl.textContent = (isZh ? '周 ' : '7D ') + Math.round(wq.usedPct) + '% · $' + (data.summary?.today?.costUsd ?? 0).toFixed(2);
       } else {
         costEl.textContent = isZh
@@ -417,6 +433,21 @@ function buildFloatingPillScript(apiBaseUrl) {
       shadow.getElementById('dCtxText').textContent = active ? (fmtNum(active.latestContextTokens) + ' / ' + fmtNum(active.contextWindow)) : '0 / 0';
       shadow.getElementById('dCtxPct').textContent = pct.toFixed(1) + '%';
 
+      if (fh) {
+        const fPct = Math.min(100, Number(fh.usedPct) || 0);
+        const fLvl = fPct >= 90 ? ' crit' : fPct >= 70 ? ' warn' : '';
+        const fBar = shadow.getElementById('dFiveHourBar');
+        fBar.style.width = fPct + '%';
+        fBar.className = 'bar' + fLvl;
+        shadow.getElementById('dFiveHourPct').textContent = fh.budgetUsd > 0
+          ? (fPct.toFixed(1) + '% ' + (isZh ? '已用' : 'used'))
+          : (fmtNum(fh.tokens) + ' tok');
+        shadow.getElementById('dFiveHourText').textContent = fh.budgetUsd > 0
+          ? ('$' + fh.costUsd.toFixed(2) + ' / $' + fh.budgetUsd + ' · ' + fmtNum(fh.tokens))
+          : ('$' + fh.costUsd.toFixed(2) + ' · ' + fmtNum(fh.tokens) + ' tok');
+        shadow.getElementById('dFiveHourReset').textContent = fmtReset(fh.nextResetSec, isZh);
+      }
+
       if (wq) {
         const wPct = Math.min(100, Number(wq.usedPct) || 0);
         const wLvl = wPct >= 90 ? ' crit' : wPct >= 70 ? ' warn' : '';
@@ -429,9 +460,7 @@ function buildFloatingPillScript(apiBaseUrl) {
         shadow.getElementById('dWeeklyText').textContent = wq.budgetUsd > 0
           ? ('$' + wq.costUsd.toFixed(2) + ' / $' + wq.budgetUsd + ' · ' + fmtNum(wq.tokens))
           : ('$' + wq.costUsd.toFixed(2) + ' · ' + fmtNum(wq.tokens) + ' tok');
-        shadow.getElementById('dFiveHourText').textContent = fh
-          ? ('5H: $' + fh.costUsd.toFixed(2) + (fh.budgetUsd > 0 ? (' (' + Math.round(fh.usedPct) + '%)') : ''))
-          : '';
+        shadow.getElementById('dWeeklyReset').textContent = fmtReset(wq.nextResetSec, isZh);
       }
 
       const ch = active && active.cacheHealth ? active.cacheHealth : null;

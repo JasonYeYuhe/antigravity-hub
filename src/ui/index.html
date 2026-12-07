@@ -69,14 +69,18 @@
 
       <section class="card">
         <div class="card-head">
-          <h2 data-i18n="weeklyQuota">Weekly Quota (7D)</h2>
-          <span class="tag" id="weeklyPctTag">0%</span>
+          <h2 data-i18n="weeklyQuota">5H &amp; Weekly Quota</h2>
+          <span class="tag" id="weeklyPctTag">7D 0%</span>
         </div>
         <div class="big-num" id="weeklyTokens">0</div>
-        <div class="muted" id="weeklyCost">$0.00 / $50.00 · 5H $0.00</div>
+        <div class="muted" id="weeklyCost">$0.00 / $50.00</div>
         <div class="budget-wrap" id="weeklyBarWrap">
           <div class="budget-bar-bg"><div class="budget-bar" id="weeklyBar" style="width:0%"></div></div>
           <div class="muted" id="weeklyMeta"></div>
+        </div>
+        <div class="budget-wrap" id="fiveHourBarWrap" style="margin-top:8px">
+          <div class="budget-bar-bg"><div class="budget-bar" id="fiveHourBar" style="width:0%"></div></div>
+          <div class="muted" id="fiveHourMeta"></div>
         </div>
       </section>
 
@@ -225,6 +229,10 @@
         <label class="field">
           <span data-i18n="cfgWeeklyQuota">Weekly Quota Cap (USD)</span>
           <input type="number" step="5" min="0" id="cfgWeeklyQuota" class="input" />
+        </label>
+        <label class="field">
+          <span data-i18n="cfgFiveHourQuota">5-Hour Quota Cap (USD)</span>
+          <input type="number" step="1" min="0" id="cfgFiveHourQuota" class="input" />
         </label>
         <label class="field">
           <span data-i18n="cfgCtxWarn">Context Alert Threshold (%)</span>

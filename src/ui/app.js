@@ -7,7 +7,7 @@ const I18N = {
     refresh: '刷新',
     activeContext: '当前会话上下文',
     todayUsage: '今日用量',
-    weeklyQuota: '每周额度 (7D)',
+    weeklyQuota: '5H 与每周额度',
     monthUsage: '本月用量',
     allUsage: '累计用量',
     bloatTitle: '上下文膨胀与工具归因',
@@ -32,6 +32,7 @@ const I18N = {
     settingsTitle: 'Hub 设置与自定义定价',
     cfgBudget: '每日预算警戒线 (USD)',
     cfgWeeklyQuota: '每周额度上限 (USD)',
+    cfgFiveHourQuota: '5 小时额度上限 (USD)',
     cfgCtxWarn: '上下文预警阈值 (%)',
     cfgTtl: 'Prompt 缓存 TTL (秒)',
     cfgCooling: '缓存临期提醒 (秒)',
@@ -46,7 +47,7 @@ const I18N = {
     refresh: 'Refresh',
     activeContext: 'Active Session Context',
     todayUsage: 'Today',
-    weeklyQuota: 'Weekly Quota (7D)',
+    weeklyQuota: '5H & Weekly Quota',
     monthUsage: 'This Month',
     allUsage: 'All Time',
     bloatTitle: 'Context Bloat & Tool Attribution',
@@ -71,6 +72,7 @@ const I18N = {
     settingsTitle: 'Hub Settings & Pricing',
     cfgBudget: 'Daily Budget (USD)',
     cfgWeeklyQuota: 'Weekly Quota Cap (USD)',
+    cfgFiveHourQuota: '5-Hour Quota Cap (USD)',
     cfgCtxWarn: 'Context Alert Threshold (%)',
     cfgTtl: 'Prompt Cache TTL (sec)',
     cfgCooling: 'Cache Expiring Alert (sec)',
@@ -429,16 +431,22 @@ function renderSnapshot(data) {
   const fh = data.quota?.fiveHour;
   if (wq) {
     document.getElementById('weeklyTokens').textContent = fmtNum(wq.tokens || 0);
-    document.getElementById('weeklyPctTag').textContent = wq.budgetUsd > 0 ? `${wq.usedPct}%` : `${wq.turns} turns`;
+    document.getElementById('weeklyPctTag').textContent = wq.budgetUsd > 0 ? `7D ${wq.usedPct}%` : `${wq.turns} turns`;
     document.getElementById('weeklyCost').textContent = wq.budgetUsd > 0
-      ? `$${wq.costUsd.toFixed(2)} / $${wq.budgetUsd} · 5H $${(fh?.costUsd ?? 0).toFixed(2)}`
-      : `$${wq.costUsd.toFixed(2)} · 5H $${(fh?.costUsd ?? 0).toFixed(2)}`;
+      ? `7D: $${wq.costUsd.toFixed(2)} / $${wq.budgetUsd} · ${wq.remainingPct}% left`
+      : `7D: $${wq.costUsd.toFixed(2)}`;
     const wBar = document.getElementById('weeklyBar');
     wBar.style.width = `${Math.min(100, wq.usedPct || 0)}%`;
     wBar.className = 'budget-bar' + (wq.usedPct >= 90 ? ' crit' : wq.usedPct >= 70 ? ' warn' : '');
-    document.getElementById('weeklyMeta').textContent = wq.budgetUsd > 0
-      ? (lang === 'zh' ? `剩余 ${wq.remainingPct}% · 5H 已用 ${fh?.usedPct ?? 0}%` : `${wq.remainingPct}% remaining · 5H ${fh?.usedPct ?? 0}% used`)
-      : `${wq.turns} turns (7D)`;
+    document.getElementById('weeklyMeta').textContent = `7D: ${wq.turns} turns · ${fmtNum(wq.tokens)} tok`;
+  }
+  if (fh) {
+    const fBar = document.getElementById('fiveHourBar');
+    fBar.style.width = `${Math.min(100, fh.usedPct || 0)}%`;
+    fBar.className = 'budget-bar' + (fh.usedPct >= 90 ? ' crit' : fh.usedPct >= 70 ? ' warn' : '');
+    document.getElementById('fiveHourMeta').textContent = fh.budgetUsd > 0
+      ? `5H: $${fh.costUsd.toFixed(2)} / $${fh.budgetUsd} (${fh.usedPct}% · ${fh.remainingPct}% left)`
+      : `5H: $${fh.costUsd.toFixed(2)} · ${fmtNum(fh.tokens)} tok`;
   }
 
   document.getElementById('allTokens').textContent = fmtNum((a.inputTokens || 0) + (a.cacheReadTokens || 0) + (a.outputTokens || 0));
@@ -516,6 +524,7 @@ async function openSettingsModal() {
     const { config } = await res.json();
     document.getElementById('cfgDailyBudget').value = config.alerts?.dailyBudgetUsd ?? 10;
     document.getElementById('cfgWeeklyQuota').value = config.quota?.weeklyBudgetUsd ?? 50;
+    document.getElementById('cfgFiveHourQuota').value = config.quota?.fiveHourBudgetUsd ?? 10;
     document.getElementById('cfgContextWarn').value = config.alerts?.contextWarnPct ?? 75;
     document.getElementById('cfgCacheTtl').value = config.cacheTtlSec ?? 300;
     document.getElementById('cfgCacheCooling').value = config.alerts?.cacheCoolingSec ?? 45;
@@ -546,7 +555,8 @@ document.getElementById('settingsForm').addEventListener('submit', async (e) => 
     lang,
     cacheTtlSec: Number(document.getElementById('cfgCacheTtl').value),
     quota: {
-      weeklyBudgetUsd: Number(document.getElementById('cfgWeeklyQuota').value)
+      weeklyBudgetUsd: Number(document.getElementById('cfgWeeklyQuota').value),
+      fiveHourBudgetUsd: Number(document.getElementById('cfgFiveHourQuota').value)
     },
     alerts: {
       dailyBudgetUsd: Number(document.getElementById('cfgDailyBudget').value),
