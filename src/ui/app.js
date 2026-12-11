@@ -511,7 +511,7 @@ function renderSnapshot(data) {
     )
     .join('');
 
-  renderCliPulseCard(data.cliPulse || null);
+  renderCliPulseCard(data.cliPulse || null, data.bridge || null, data.quota || null);
 }
 
 async function fetchSnapshot() {
@@ -619,7 +619,7 @@ document.getElementById('toDate').addEventListener('change', renderSessionsTable
 document.getElementById('exportCsvBtn').addEventListener('click', () => triggerExport('csv'));
 document.getElementById('exportJsonBtn').addEventListener('click', () => triggerExport('json'));
 
-function renderCliPulseCard(cp) {
+function renderCliPulseCard(cp, bridge, quota) {
   const card = document.getElementById('cliPulseCard');
   if (!card) return;
   if (cp && cp.enabled === false) {
@@ -628,36 +628,68 @@ function renderCliPulseCard(cp) {
   }
   card.style.display = '';
   const isZh = lang === 'zh';
-  document.getElementById('cliPulseTitle').textContent = isZh ? 'CLI Pulse 联动桥接' : 'CLI Pulse Integration';
+  document.getElementById('cliPulseTitle').textContent = isZh ? 'CLI Pulse 联动桥接 (Bridge v1)' : 'CLI Pulse Integration (Bridge v1)';
   document.getElementById('cliPulseSub').textContent = isZh
-    ? '本地实时遥测接口 (/api/pulse) 与多平台额度同步'
-    : 'Local telemetry bridge (/api/pulse) & multi-provider quota sync';
-  document.getElementById('copyPulseApiBtn').textContent = isZh ? '复制 /api/pulse' : 'Copy /api/pulse';
+    ? '本地双向协议 (/api/bridge/*) · 4位配对码确认 · 官方额度同步'
+    : 'Local bidirectional bridge (/api/bridge/*) · 4-digit pairing · official quota sync';
+  document.getElementById('copyPulseApiBtn').textContent = isZh ? '复制 /api/bridge/hello' : 'Copy /api/bridge/hello';
   const openBtn = document.getElementById('openCliPulseWebBtn');
   openBtn.textContent = cp && cp.installed
     ? (isZh ? '打开 CLI Pulse ↗' : 'Open CLI Pulse ↗')
     : (isZh ? '获取 CLI Pulse ↗' : 'Get CLI Pulse ↗');
   const badge = document.getElementById('cliPulseBadge');
-  badge.textContent = cp && cp.installed
-    ? (isZh ? '已检测到本机 CLI Pulse' : 'CLI Pulse Detected')
-    : (isZh ? '桥接就绪' : 'Bridge Ready');
+  const isOfficial = Boolean(quota && quota.source === 'official' && quota.official);
+  if (isOfficial) {
+    badge.textContent = isZh ? `✓ 官方额度已同步${quota.official.plan ? ' · ' + quota.official.plan : ''}` : `✓ Official Quota${quota.official.plan ? ' · ' + quota.official.plan : ''}`;
+  } else if (bridge && bridge.pairedCount > 0) {
+    badge.textContent = isZh ? `已配对 (${bridge.pairedCount})` : `Paired (${bridge.pairedCount})`;
+  } else {
+    badge.textContent = cp && cp.installed
+      ? (isZh ? '已检测到本机 CLI Pulse' : 'CLI Pulse Detected')
+      : (isZh ? '≈ 本地估算 · 桥接就绪' : '≈ Estimate · Bridge Ready');
+  }
 
   const body = document.getElementById('cliPulseBody');
-  const provs = Array.isArray(cp?.providers) ? cp.providers : [];
-  if (provs.length > 0) {
-    body.innerHTML = provs.map((p) => {
-      const right = p.usedPct !== null
-        ? `${Math.round(p.usedPct)}% ${isZh ? '已用' : 'used'}${p.costTodayUsd !== null ? ` · $${p.costTodayUsd.toFixed(2)}` : ''}`
-        : (p.costTodayUsd !== null ? `$${p.costTodayUsd.toFixed(2)}` : esc(p.status));
-      return `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--border)">
-        <span><b>${esc(p.name)}</b>${p.plan ? ` <span class="muted">(${esc(p.plan)})</span>` : ''}</span>
-        <span>${esc(right)}</span>
-      </div>`;
-    }).join('');
+  const parts = [];
+  const pending = bridge && bridge.pendingPairing ? bridge.pendingPairing : null;
+  if (pending) {
+    parts.push(`<div style="padding:10px 12px;margin-bottom:8px;border-radius:8px;border:1px solid rgba(56,189,248,0.45);background:rgba(56,189,248,0.12);display:flex;justify-content:space-between;align-items:center;gap:12px">
+      <span><b>${esc(pending.clientName || pending.client)}</b> ${isZh ? '请求接入 · 配对码' : 'wants to pair · Code'} <code style="font-size:14px;font-weight:700">${esc(pending.code)}</code></span>
+      <span style="display:flex;gap:6px">
+        <button class="btn btn-primary" id="webPairApprove" type="button">${isZh ? '允许' : 'Allow'}</button>
+        <button class="btn" id="webPairDeny" type="button">${isZh ? '拒绝' : 'Deny'}</button>
+      </span>
+    </div>`);
+  }
+
+  if (isOfficial && Array.isArray(quota.official.pools)) {
+    for (const p of quota.official.pools) {
+      const f = p.fiveHour ? `5H ${Math.round(p.fiveHour.usedPct)}%` : '';
+      const w = p.weekly ? `7D ${Math.round(p.weekly.usedPct)}%` : '';
+      parts.push(`<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--border)">
+        <span><b>${esc(p.label)}</b></span>
+        <span>${esc([f, w].filter(Boolean).join(' · '))}</span>
+      </div>`);
+    }
+    if (quota.official.advice) {
+      parts.push(`<div style="margin-top:6px;color:#fbbf24">${esc(isZh ? quota.official.advice.zh : quota.official.advice.en)}</div>`);
+    }
   } else {
-    body.innerHTML = isZh
-      ? `Antigravity 实时上下文、缓存 TTL 与工具膨胀数据已通过 <code>${esc(cp?.bridgeUrl || 'http://127.0.0.1:3789/api/pulse')}</code> 和 <code>${esc(cp?.bridgeFilePath || '~/.config/antigravity-hud/pulse-snapshot.json')}</code> 对外暴露。`
-      : `Live Antigravity context, cache TTL &amp; bloat telemetry is exposed at <code>${esc(cp?.bridgeUrl || 'http://127.0.0.1:3789/api/pulse')}</code> and mirrored to <code>${esc(cp?.bridgeFilePath || '~/.config/antigravity-hud/pulse-snapshot.json')}</code>.`;
+    parts.push(isZh
+      ? `Pulse Bridge v1 监听在 <code>http://127.0.0.1:3789/api/bridge/hello</code>（仅限本机 loopback，需 4 位配对码确认，不传对话内容与凭证）。`
+      : `Pulse Bridge v1 is listening at <code>http://127.0.0.1:3789/api/bridge/hello</code> (loopback-only, 4-digit pairing confirmation, zero prompt/credential transfer).`);
+  }
+  body.innerHTML = parts.join('');
+  if (pending) {
+    const sendDecision = (decision) => {
+      fetch('/api/ui/bridge/pair/' + encodeURIComponent(pending.requestId) + '/decision', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision })
+      }).then(() => fetchSnapshot()).catch(() => {});
+    };
+    document.getElementById('webPairApprove')?.addEventListener('click', () => sendDecision('approve'));
+    document.getElementById('webPairDeny')?.addEventListener('click', () => sendDecision('deny'));
   }
 }
 

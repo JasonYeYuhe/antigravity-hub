@@ -296,7 +296,7 @@ test('dashboard server serves health, snapshot, SSE stream, search, export, and 
     const pulseRes = await fetch(`${info.url}/api/pulse`);
     assert.equal(pulseRes.status, 200);
     const pulse = await pulseRes.json();
-    assert.equal(pulse.schemaVersion, 1);
+    assert.equal(pulse.schemaVersion, 2);
     assert.equal(pulse.provider, 'antigravity');
   } finally {
     await srv.stop();
@@ -481,9 +481,122 @@ test('cli-pulse bridge detects app, reads external provider snapshot, and writes
     assert.equal(res.written, true);
     assert.ok(fs.existsSync(bridgePath));
     const parsed = JSON.parse(fs.readFileSync(bridgePath, 'utf8'));
-    assert.equal(parsed.schemaVersion, 1);
+    assert.equal(parsed.schemaVersion, 2);
     assert.equal(parsed.source, 'antigravity-hud');
   } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Pulse Bridge v1 enforces Host/Origin security, 4-digit pairing, Bearer auth, and official quota switch advice', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hud-bridge-'));
+  const configPath = path.join(tmpDir, 'config.json');
+  const bridgeStorePath = path.join(tmpDir, 'bridge.json');
+  const officialQuotaPath = path.join(tmpDir, 'official-quota.json');
+  const bridgeFilePath = path.join(tmpDir, 'pulse-snapshot.json');
+  const convLogs = path.join(tmpDir, 'conv-1', '.system_generated', 'logs');
+  fs.mkdirSync(convLogs, { recursive: true });
+  fs.writeFileSync(
+    path.join(convLogs, 'transcript.jsonl'),
+    [
+      JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', created_at: new Date().toISOString(), content: '<USER_REQUEST>\nSecret prompt title\n</USER_REQUEST>' }),
+      JSON.stringify({ step_index: 1, source: 'MODEL', created_at: new Date().toISOString(), model: 'claude-sonnet-4-6', input_tokens: 20000, cache_read_tokens: 5000, output_tokens: 400 })
+    ].join('\n'),
+    'utf8'
+  );
+
+  const srv = createDashboardServer({
+    port: 0,
+    brainDir: tmpDir,
+    configPath,
+    bridgeStorePath,
+    officialQuotaPath,
+    bridgeFilePath
+  });
+  const info = await srv.start();
+
+  try {
+    // 1. hello works on loopback without Origin
+    const helloOk = await fetch(`${info.url}/api/bridge/hello`);
+    assert.equal(helloOk.status, 200);
+    assert.equal(helloOk.headers.get('access-control-allow-origin'), null);
+    const hello = await helloOk.json();
+    assert.equal(hello.product, 'antigravity-hud');
+    assert.equal(hello.bridgeVersion, 1);
+
+    // 2. Origin header is strictly rejected with 403
+    const evilOrigin = await fetch(`${info.url}/api/bridge/hello`, { headers: { Origin: 'https://evil.com' } });
+    assert.equal(evilOrigin.status, 403);
+
+    // 3. quota push without token returns 401
+    const unauthQuota = await fetch(`${info.url}/api/bridge/quota`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pools: [] })
+    });
+    assert.equal(unauthQuota.status, 401);
+
+    // 4. 4-digit pairing flow
+    const pairReq = await fetch(`${info.url}/api/bridge/pair`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client: 'cli-pulse', clientName: 'CLI Pulse', nonce: 'n123', scopes: ['read:telemetry', 'write:quota'] })
+    });
+    assert.equal(pairReq.status, 202);
+    const pending = await pairReq.json();
+    assert.match(pending.code, /^\d{4}$/);
+
+    // Approve via HUD UI decision endpoint
+    const approveRes = await fetch(`${info.url}/api/ui/bridge/pair/${pending.requestId}/decision`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'approve' })
+    });
+    assert.equal(approveRes.status, 200);
+
+    // Poll returns one-time Bearer token
+    const pollRes = await fetch(`${info.url}/api/bridge/pair/${pending.requestId}?nonce=n123`);
+    assert.equal(pollRes.status, 200);
+    const pollData = await pollRes.json();
+    assert.equal(pollData.status, 'approved');
+    assert.ok(pollData.token && pollData.token.startsWith('aghud_'));
+
+    // Second poll must NOT leak the token again
+    const pollAgain = await (await fetch(`${info.url}/api/bridge/pair/${pending.requestId}?nonce=n123`)).json();
+    assert.equal(pollAgain.token, null);
+
+    // 5. Push official quota with Bearer token -> triggers cross-pool advice
+    const resetFuture = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
+    const quotaPush = await fetch(`${info.url}/api/bridge/quota`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pollData.token}` },
+      body: JSON.stringify({
+        provider: 'antigravity',
+        plan: 'Google AI Pro',
+        pools: [
+          { id: 'claude-gpt', label: 'Claude & GPT', fiveHour: { usedPct: 78, resetAt: resetFuture }, weekly: { usedPct: 35 } },
+          { id: 'gemini', label: 'Gemini', fiveHour: { usedPct: 20, resetAt: resetFuture }, weekly: { usedPct: 12 } }
+        ]
+      })
+    });
+    assert.equal(quotaPush.status, 200);
+
+    // 6. Snapshot shows official source & cross-pool switch advice
+    const snap = await (await fetch(`${info.url}/api/snapshot`)).json();
+    assert.equal(snap.quota.source, 'official');
+    assert.equal(snap.quota.official.plan, 'Google AI Pro');
+    assert.equal(snap.quota.official.advice.recommendedPoolId, 'gemini');
+
+    // 7. Privacy-minimized telemetry omits raw title and conversationId
+    const telem = await (await fetch(`${info.url}/api/bridge/telemetry`, {
+      headers: { Authorization: `Bearer ${pollData.token}` }
+    })).json();
+    assert.equal(telem.schemaVersion, 2);
+    assert.equal(telem.activeSession.title, undefined);
+    assert.equal(telem.activeSession.conversationId, undefined);
+    assert.ok(telem.activeSession.conversationHash);
+  } finally {
+    await srv.stop();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

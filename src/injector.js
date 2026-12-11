@@ -89,6 +89,20 @@ function buildFloatingPillScript(apiBaseUrl) {
           display:inline-block; margin-top:5px; font-size:10px; padding:2px 7px; border-radius:999px;
           background:rgba(168,85,247,0.16); border:1px solid rgba(168,85,247,0.3); color:#d8b4fe;
         }
+        .src-tag {
+          font-size:10px; padding:1px 6px; border-radius:999px; font-weight:600;
+          background:rgba(255,255,255,0.08); color:rgba(244,244,245,0.72);
+        }
+        .src-tag.official { background:rgba(16,185,129,0.16); color:#34d399; border:1px solid rgba(16,185,129,0.32); }
+        .pair-card {
+          margin:8px 0; padding:9px 10px; border-radius:9px;
+          background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.38);
+          color:#e0f2fe; font-size:11px;
+        }
+        .pair-code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:14px; font-weight:700; letter-spacing:0.14em; color:#38bdf8; }
+        .pair-btns { display:flex; gap:6px; margin-top:7px; }
+        .pair-allow { background:#10b981; border-color:#10b981; color:#042f2e; font-weight:600; }
+        .pair-allow:hover { background:#34d399; color:#042f2e; }
         .pill {
           display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:999px;
           background:rgba(20,22,28,0.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
@@ -116,18 +130,26 @@ function buildFloatingPillScript(apiBaseUrl) {
             </div>
           </div>
           <div id="sessionName" class="muted">Loading...</div>
+          <div id="dPairPrompt"></div>
           <div id="dRollup"></div>
           <div id="dAlerts"></div>
           <div class="bar-wrap"><div class="bar" id="dBar" style="width:0%"></div></div>
           <div class="row"><span id="dCtxText">0 / 0</span><span id="dCtxPct">0.0%</span></div>
           <div class="row muted" id="dBurnRow" style="display:none;font-size:11px"><span id="dBurnRate"></span><span id="dTurnsLeft"></span></div>
           <div class="sec" id="dQuotaSec">
-            <div class="row"><span class="sec-title" id="lblFiveHour" style="margin:0">5H Quota</span><span id="dFiveHourPct">0%</span></div>
+            <div class="row" style="align-items:center;margin-bottom:4px">
+              <span class="sec-title" id="lblFiveHour" style="margin:0">5H Quota</span>
+              <span style="display:flex;align-items:center;gap:6px">
+                <span class="src-tag" id="dQuotaSource" title="">≈ Est.</span>
+                <span id="dFiveHourPct">0%</span>
+              </span>
+            </div>
             <div class="bar-wrap"><div class="bar" id="dFiveHourBar" style="width:0%"></div></div>
             <div class="row muted"><span id="dFiveHourText">$0.00 / $10</span><span id="dFiveHourReset">—</span></div>
             <div class="row" style="margin-top:8px"><span class="sec-title" id="lblWeekly" style="margin:0">Weekly Quota (7D)</span><span id="dWeeklyPct">0%</span></div>
             <div class="bar-wrap"><div class="bar" id="dWeeklyBar" style="width:0%"></div></div>
             <div class="row muted"><span id="dWeeklyText">$0.00 / $50</span><span id="dWeeklyReset">—</span></div>
+            <div id="dOfficialAdvice"></div>
           </div>
           <div class="cache-bar" id="dCacheBar">
             <span id="dCacheState">Cache --</span>
@@ -460,9 +482,23 @@ function buildFloatingPillScript(apiBaseUrl) {
 
       const wq = data.quota && data.quota.weekly ? data.quota.weekly : null;
       const fh = data.quota && data.quota.fiveHour ? data.quota.fiveHour : null;
+      const official = data.quota && data.quota.official ? data.quota.official : null;
+      const isOfficial = Boolean(data.quota && data.quota.source === 'official' && official && Array.isArray(official.pools) && official.pools.length > 0);
+      const pendingPair = data.bridge && data.bridge.pendingPairing ? data.bridge.pendingPairing : null;
+
+      // Pick official pool matching current model if available
+      let activePool = null;
+      if (isOfficial) {
+        const mn = String(active?.primaryModel || '').toLowerCase();
+        activePool = mn.includes('gemini')
+          ? (official.pools.find((p) => p.id.includes('gemini')) || official.pools[0])
+          : (official.pools.find((p) => p.id.includes('claude') || p.id.includes('gpt')) || official.pools[0]);
+      }
 
       pctEl.textContent = (isZh ? '上下文 ' : 'Ctx ') + pct.toFixed(1) + '%';
-      if (fh && fh.budgetUsd > 0 && wq && wq.budgetUsd > 0) {
+      if (isOfficial && activePool && activePool.fiveHour && activePool.weekly) {
+        costEl.textContent = '✓ 5H ' + Math.round(activePool.fiveHour.usedPct) + '% · 7D ' + Math.round(activePool.weekly.usedPct) + '%';
+      } else if (fh && fh.budgetUsd > 0 && wq && wq.budgetUsd > 0) {
         costEl.textContent = '5H ' + Math.round(fh.usedPct) + '% · 7D ' + Math.round(wq.usedPct) + '%';
       } else if (wq && wq.budgetUsd > 0) {
         costEl.textContent = (isZh ? '周 ' : '7D ') + Math.round(wq.usedPct) + '% · $' + (data.summary?.today?.costUsd ?? 0).toFixed(2);
@@ -472,7 +508,44 @@ function buildFloatingPillScript(apiBaseUrl) {
           : ('$' + (data.summary?.today?.costUsd ?? 0).toFixed(2) + ' today');
       }
       dot.className = 'dot' + lvl;
-      pill.classList.toggle('alert-ring', alerts.length > 0);
+      pill.classList.toggle('alert-ring', alerts.length > 0 || Boolean(pendingPair));
+
+      // Render 4-digit pairing confirmation card inside HUD drawer
+      const pairEl = shadow.getElementById('dPairPrompt');
+      if (pendingPair) {
+        pairEl.innerHTML =
+          '<div class="pair-card">' +
+            '<div><b>' + esc(pendingPair.clientName || pendingPair.client) + '</b> ' +
+              (isZh ? '请求接入 Pulse Bridge · 配对码 ' : 'wants to pair · Code ') +
+              '<span class="pair-code">' + esc(pendingPair.code) + '</span></div>' +
+            '<div class="pair-btns">' +
+              '<button class="icon-btn pair-allow" id="pairApproveBtn" type="button">' + (isZh ? '允许' : 'Allow') + '</button>' +
+              '<button class="icon-btn" id="pairDenyBtn" type="button">' + (isZh ? '拒绝' : 'Deny') + '</button>' +
+            '</div>' +
+          '</div>';
+        const sendDecision = (decision) => {
+          fetch(apiBase + '/api/ui/bridge/pair/' + encodeURIComponent(pendingPair.requestId) + '/decision', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ decision })
+          }).then(() => fetchOnce()).catch(() => {});
+        };
+        shadow.getElementById('pairApproveBtn')?.addEventListener('click', () => sendDecision('approve'));
+        shadow.getElementById('pairDenyBtn')?.addEventListener('click', () => sendDecision('deny'));
+      } else {
+        pairEl.innerHTML = '';
+      }
+
+      const srcTag = shadow.getElementById('dQuotaSource');
+      if (isOfficial) {
+        srcTag.className = 'src-tag official';
+        srcTag.textContent = (isZh ? '✓ 官方' : '✓ Official') + (official.plan ? (' · ' + official.plan) : '');
+        srcTag.title = isZh ? '由 CLI Pulse 推送的官方服务端额度' : 'Official server quota pushed by CLI Pulse';
+      } else {
+        srcTag.className = 'src-tag';
+        srcTag.textContent = isZh ? '≈ 估算' : '≈ Est.';
+        srcTag.title = isZh ? '本地估算值；接入 CLI Pulse 后自动升级为官方额度' : 'Local estimate; pair CLI Pulse for official server quotas';
+      }
 
       shadow.getElementById('sessionName').textContent = active
         ? (active.title + ' · ' + fmtModel(active.primaryModel))
@@ -513,7 +586,16 @@ function buildFloatingPillScript(apiBaseUrl) {
         burnRow.style.display = 'none';
       }
 
-      if (fh) {
+      if (isOfficial && activePool && activePool.fiveHour) {
+        const fPct = Math.min(100, Number(activePool.fiveHour.usedPct) || 0);
+        const fLvl = fPct >= 90 ? ' crit' : fPct >= 70 ? ' warn' : '';
+        const fBar = shadow.getElementById('dFiveHourBar');
+        fBar.style.width = fPct + '%';
+        fBar.className = 'bar' + fLvl;
+        shadow.getElementById('dFiveHourPct').textContent = fPct.toFixed(1) + '% ' + (isZh ? '已用' : 'used');
+        shadow.getElementById('dFiveHourText').textContent = activePool.label + (fh ? (' · ' + fmtNum(fh.tokens) + ' tok') : '');
+        shadow.getElementById('dFiveHourReset').textContent = fmtReset(activePool.fiveHour.nextResetSec, activePool.fiveHour.resetAt, isZh);
+      } else if (fh) {
         const fPct = Math.min(100, Number(fh.usedPct) || 0);
         const fLvl = fPct >= 90 ? ' crit' : fPct >= 70 ? ' warn' : '';
         const fBar = shadow.getElementById('dFiveHourBar');
@@ -528,7 +610,16 @@ function buildFloatingPillScript(apiBaseUrl) {
         shadow.getElementById('dFiveHourReset').textContent = fmtReset(fh.nextResetSec, fh.nextResetAt, isZh);
       }
 
-      if (wq) {
+      if (isOfficial && activePool && activePool.weekly) {
+        const wPct = Math.min(100, Number(activePool.weekly.usedPct) || 0);
+        const wLvl = wPct >= 90 ? ' crit' : wPct >= 70 ? ' warn' : '';
+        const wBar = shadow.getElementById('dWeeklyBar');
+        wBar.style.width = wPct + '%';
+        wBar.className = 'bar' + wLvl;
+        shadow.getElementById('dWeeklyPct').textContent = wPct.toFixed(1) + '% ' + (isZh ? '已用' : 'used');
+        shadow.getElementById('dWeeklyText').textContent = activePool.label + (wq ? (' · ' + fmtNum(wq.tokens) + ' tok') : '');
+        shadow.getElementById('dWeeklyReset').textContent = fmtReset(activePool.weekly.nextResetSec, activePool.weekly.resetAt, isZh);
+      } else if (wq) {
         const wPct = Math.min(100, Number(wq.usedPct) || 0);
         const wLvl = wPct >= 90 ? ' crit' : wPct >= 70 ? ' warn' : '';
         const wBar = shadow.getElementById('dWeeklyBar');
@@ -541,6 +632,14 @@ function buildFloatingPillScript(apiBaseUrl) {
           ? ('$' + wq.costUsd.toFixed(2) + ' / $' + wq.budgetUsd + ' · ' + fmtNum(wq.tokens))
           : ('$' + wq.costUsd.toFixed(2) + ' · ' + fmtNum(wq.tokens) + ' tok');
         shadow.getElementById('dWeeklyReset').textContent = fmtReset(wq.nextResetSec, wq.nextResetAt, isZh);
+      }
+
+      const advEl = shadow.getElementById('dOfficialAdvice');
+      if (isOfficial && official.advice) {
+        advEl.innerHTML = '<div class="alert-item ' + (official.advice.level === 'crit' ? 'crit' : '') + '">' +
+          esc(isZh ? official.advice.zh : official.advice.en) + '</div>';
+      } else {
+        advEl.innerHTML = '';
       }
 
       const ch = active && active.cacheHealth ? active.cacheHealth : null;

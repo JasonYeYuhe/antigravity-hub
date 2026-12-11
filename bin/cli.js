@@ -25,6 +25,7 @@ const {
   openCliPulseApp,
   writePulseBridgeFile
 } = require('../src/cli-pulse');
+const { createBridgeManager } = require('../src/bridge');
 
 function parseFlags(args) {
   const flags = { positional: [] };
@@ -68,6 +69,8 @@ Usage:
                                           Install 1-click OS launcher (macOS .app / Win .vbs / Linux .desktop)
   agy-hud setup                           One-command setup: enable autostart + install OS launcher
   agy-hud pulse [status|export|open]      CLI Pulse integration: status, JSON bridge payload, or open app
+  agy-hud bridge [status|clients|revoke <clientId>]
+                                          Manage Pulse Bridge v1 paired clients and official quota status
 `);
 }
 
@@ -312,6 +315,40 @@ function cmdPulse(flags) {
   console.log(JSON.stringify(getCliPulseStatus(config), null, 2));
 }
 
+function cmdBridge(flags) {
+  const bridge = createBridgeManager();
+  const sub = flags.positional[0] || 'status';
+  if (sub === 'revoke') {
+    const clientId = flags.positional[1];
+    if (!clientId) {
+      console.error('Usage: agy-hud bridge revoke <clientId>');
+      process.exitCode = 1;
+      return;
+    }
+    const revoked = bridge.revokeClient(clientId);
+    console.log(JSON.stringify({ revoked, clientId }, null, 2));
+    return;
+  }
+  if (sub === 'clients') {
+    console.log(JSON.stringify({ storePath: bridge.storePath, clients: bridge.listClients() }, null, 2));
+    return;
+  }
+  const official = bridge.loadOfficialQuota();
+  console.log(
+    JSON.stringify(
+      {
+        bridgeVersion: 1,
+        storePath: bridge.storePath,
+        pairedClients: bridge.listClients(),
+        officialQuotaActive: Boolean(official),
+        officialQuota: official
+      },
+      null,
+      2
+    )
+  );
+}
+
 async function main() {
   const [cmd = 'help', ...rest] = process.argv.slice(2);
   const flags = parseFlags(rest);
@@ -328,6 +365,7 @@ async function main() {
   if (cmd === 'launcher') return cmdLauncher(flags);
   if (cmd === 'setup') return cmdSetup(flags);
   if (cmd === 'pulse') return cmdPulse(flags);
+  if (cmd === 'bridge') return cmdBridge(flags);
   printHelp();
 }
 

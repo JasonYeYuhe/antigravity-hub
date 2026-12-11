@@ -14,6 +14,14 @@ const {
   openCliPulseApp,
   writePulseBridgeFile
 } = require('./cli-pulse');
+const {
+  BRIDGE_VERSION,
+  SUPPORTED_SCOPES,
+  validateBridgeHeaders,
+  computeOfficialQuotaAdvice,
+  createBridgeManager
+} = require('./bridge');
+const pkg = require('../package.json');
 
 const UI_DIR = path.join(__dirname, 'ui');
 
@@ -25,13 +33,16 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml'
 };
 
-function sendJson(res, statusCode, payload) {
+function sendJson(res, statusCode, payload, { cors = true } = {}) {
   const body = JSON.stringify(payload);
-  res.writeHead(statusCode, {
+  const headers = {
     'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
     'Cache-Control': 'no-store'
-  });
+  };
+  if (cors) {
+    headers['Access-Control-Allow-Origin'] = '*';
+  }
+  res.writeHead(statusCode, headers);
   res.end(body);
 }
 
@@ -65,6 +76,7 @@ function createDashboardServer(options = {}) {
   const port = Number(options.port ?? 3789);
   const brainDir = options.brainDir || getBrainDir();
   const configPath = options.configPath || getConfigPath();
+  const bridge = options.bridge || createBridgeManager({ storePath: options.bridgeStorePath, quotaPath: options.officialQuotaPath });
 
   const sseClients = new Set();
   let fsWatcher = null;
@@ -83,6 +95,17 @@ function createDashboardServer(options = {}) {
       alerts: config.alerts
     };
     const cliPulseStatus = getCliPulseStatus(config, { bridgeFilePath: options.bridgeFilePath });
+    const officialQuota = bridge.loadOfficialQuota();
+    const advice = computeOfficialQuotaAdvice(snapshot.activeSession, officialQuota);
+    if (snapshot.quota) {
+      snapshot.quota.source = officialQuota ? 'official' : 'estimate';
+      snapshot.quota.official = officialQuota ? { ...officialQuota, advice } : null;
+    }
+    snapshot.bridge = {
+      version: BRIDGE_VERSION,
+      pairedCount: bridge.listClients().length,
+      pendingPairing: bridge.getPendingPairingForUi()
+    };
     snapshot.cliPulse = cliPulseStatus;
     if (config.cliPulse?.enabled !== false && config.cliPulse?.writeBridgeFile !== false) {
       writePulseBridgeFile(buildPulseBridgePayload(snapshot, config), { filePath: options.bridgeFilePath });
@@ -169,6 +192,98 @@ function createDashboardServer(options = {}) {
     if (pathname === '/api/integrations/cli-pulse/open' && req.method === 'POST') {
       const result = openCliPulseApp();
       return sendJson(res, 200, { ok: true, ...result });
+    }
+
+    // Pulse Bridge v1 (strict loopback Host, zero Origin / no CORS)
+    if (pathname.startsWith('/api/bridge/')) {
+      const hdr = validateBridgeHeaders(req);
+      if (!hdr.ok) {
+        return sendJson(res, hdr.status, { ok: false, error: hdr.error }, { cors: false });
+      }
+
+      if (pathname === '/api/bridge/hello' && req.method === 'GET') {
+        return sendJson(
+          res,
+          200,
+          {
+            product: 'antigravity-hud',
+            version: pkg.version || '0.3.0',
+            bridgeVersion: BRIDGE_VERSION,
+            capabilities: SUPPORTED_SCOPES
+          },
+          { cors: false }
+        );
+      }
+
+      if (pathname === '/api/bridge/pair' && req.method === 'POST') {
+        try {
+          const body = await readJsonBody(req);
+          const pending = bridge.requestPairing(body);
+          scheduleBroadcast();
+          return sendJson(
+            res,
+            202,
+            {
+              ...pending,
+              pollUrl: `/api/bridge/pair/${pending.requestId}`
+            },
+            { cors: false }
+          );
+        } catch (err) {
+          return sendJson(res, 400, { ok: false, error: err.message }, { cors: false });
+        }
+      }
+
+      if (pathname.startsWith('/api/bridge/pair/') && req.method === 'GET') {
+        const requestId = pathname.slice('/api/bridge/pair/'.length).replace(/[^a-zA-Z0-9_-]/g, '');
+        const nonce = reqUrl.searchParams.get('nonce');
+        const poll = bridge.pollPairing(requestId, nonce);
+        if (poll.status === 'not_found') return sendJson(res, 404, poll, { cors: false });
+        if (poll.status === 'forbidden') return sendJson(res, 403, poll, { cors: false });
+        return sendJson(res, 200, poll, { cors: false });
+      }
+
+      if (pathname === '/api/bridge/quota' && req.method === 'POST') {
+        const auth = bridge.verifyBearer(req, 'write:quota');
+        if (!auth.ok) {
+          return sendJson(res, auth.status, { ok: false, error: auth.error }, { cors: false });
+        }
+        try {
+          const body = await readJsonBody(req);
+          const saved = bridge.updateOfficialQuota(body);
+          scheduleBroadcast();
+          return sendJson(res, 200, { ok: true, quota: saved }, { cors: false });
+        } catch (err) {
+          return sendJson(res, 400, { ok: false, error: err.message }, { cors: false });
+        }
+      }
+
+      if (pathname === '/api/bridge/telemetry' && req.method === 'GET') {
+        const auth = bridge.verifyBearer(req, 'read:telemetry');
+        if (!auth.ok) {
+          return sendJson(res, auth.status, { ok: false, error: auth.error }, { cors: false });
+        }
+        const config = loadConfig({ configPath });
+        const snap = buildFullSnapshot();
+        return sendJson(res, 200, buildPulseBridgePayload(snap, config, { privacySafe: true }), { cors: false });
+      }
+
+      return sendJson(res, 404, { ok: false, error: 'Unknown bridge endpoint' }, { cors: false });
+    }
+
+    // UI-triggered pairing approval/denial from Antigravity HUD drawer or Web UI
+    if (pathname.startsWith('/api/ui/bridge/pair/') && pathname.endsWith('/decision') && req.method === 'POST') {
+      const requestId = pathname
+        .slice('/api/ui/bridge/pair/'.length, -'/decision'.length)
+        .replace(/[^a-zA-Z0-9_-]/g, '');
+      try {
+        const body = await readJsonBody(req);
+        const resDec = bridge.decidePairing(requestId, body.decision === 'approve' ? 'approve' : 'deny');
+        scheduleBroadcast();
+        return sendJson(res, resDec.ok ? 200 : 400, resDec);
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
     }
 
     if (pathname === '/api/stream') {

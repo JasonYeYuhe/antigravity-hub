@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -7,7 +8,7 @@ const { spawn } = require('child_process');
 const { openUrlInBrowser } = require('./platform');
 
 const CLI_PULSE_URL = 'https://github.com/cli-pulse/cli-pulse';
-const PULSE_SCHEMA_VERSION = 1;
+const PULSE_SCHEMA_VERSION = 2;
 
 function getCliPulseAppCandidates(platform = process.platform, homeDir = os.homedir(), env = process.env) {
   if (platform === 'darwin') {
@@ -129,18 +130,27 @@ function readExternalProviderSnapshot(options = {}) {
  * Build the standardized local telemetry payload that CLI Pulse (or external tools)
  * can consume via GET /api/pulse or ~/.config/antigravity-hud/pulse-snapshot.json.
  */
-function buildPulseBridgePayload(snapshot, config = {}) {
+function buildPulseBridgePayload(snapshot, config = {}, options = {}) {
+  const privacySafe = Boolean(options.privacySafe);
   const active = snapshot?.activeSession || null;
+  const nowMs = Date.now();
+  const cacheTtlSec = active?.cacheHealth?.ttlRemainingSec ?? 0;
+  const cacheExpiresAt = cacheTtlSec > 0 ? new Date(nowMs + cacheTtlSec * 1000).toISOString() : null;
+  const conversationHash = active?.conversationId
+    ? crypto.createHash('sha256').update(String(active.conversationId)).digest('hex').slice(0, 16)
+    : null;
+
   return {
     schemaVersion: PULSE_SCHEMA_VERSION,
+    bridgeVersion: 1,
     source: 'antigravity-hud',
     provider: 'antigravity',
-    generatedAt: snapshot?.generatedAt || new Date().toISOString(),
+    generatedAt: snapshot?.generatedAt || new Date(nowMs).toISOString(),
     sessionCount: snapshot?.sessionCount ?? 0,
     activeSession: active
       ? {
-          conversationId: active.conversationId,
-          title: active.title,
+          ...(privacySafe ? {} : { conversationId: active.conversationId, title: active.title }),
+          conversationHash,
           model: active.primaryModel,
           contextTokens: active.latestContextTokens,
           contextWindow: active.contextWindow,
@@ -148,18 +158,30 @@ function buildPulseBridgePayload(snapshot, config = {}) {
           turnCount: active.turnCount,
           estimatedCostUsd: active.estimatedCostUsd,
           burnRate: active.burnRate || null,
+          cacheExpiresAt,
           cache: active.cacheHealth
             ? {
                 state: active.cacheHealth.state,
                 ttlRemainingSec: active.cacheHealth.ttlRemainingSec,
+                expiresAt: cacheExpiresAt,
                 hitRate: active.cacheHealth.hitRate
               }
             : null,
           topBloatTool: active.bloat?.toolBreakdown?.[0] || null,
+          toolBloat: (active.bloat?.toolBreakdown || []).slice(0, 5).map((t) => ({
+            name: t.name,
+            calls: t.calls,
+            attributedTokens: t.attributedTokens
+          })),
           rollup: active.rollup || null
         }
       : null,
-    quota: snapshot?.quota || null,
+    quota: snapshot?.quota
+      ? {
+          ...snapshot.quota,
+          source: snapshot.quota.source || 'estimate'
+        }
+      : null,
     summary: snapshot?.summary || null,
     models: (snapshot?.models || []).slice(0, 10).map((m) => ({
       model: m.model,
@@ -177,6 +199,7 @@ function buildPulseBridgePayload(snapshot, config = {}) {
     endpoints: {
       hudUrl: `http://127.0.0.1:${config.port ?? 3789}`,
       pulseApiUrl: `http://127.0.0.1:${config.port ?? 3789}/api/pulse`,
+      bridgeHelloUrl: `http://127.0.0.1:${config.port ?? 3789}/api/bridge/hello`,
       sseUrl: `http://127.0.0.1:${config.port ?? 3789}/api/stream`
     }
   };
