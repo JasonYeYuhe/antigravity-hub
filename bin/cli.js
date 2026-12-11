@@ -19,6 +19,12 @@ const { enableAutostart, disableAutostart, getAutostartStatus } = require('../sr
 const { installLauncher, uninstallLauncher, getLauncherStatus } = require('../src/launcher');
 const { loadConfig, resetConfig, setConfigKey, getConfigPath } = require('../src/config');
 const { evaluateAlerts } = require('../src/alerts');
+const {
+  buildPulseBridgePayload,
+  getCliPulseStatus,
+  openCliPulseApp,
+  writePulseBridgeFile
+} = require('../src/cli-pulse');
 
 function parseFlags(args) {
   const flags = { positional: [] };
@@ -61,6 +67,7 @@ Usage:
   agy-hud launcher install|uninstall|status
                                           Install 1-click OS launcher (macOS .app / Win .vbs / Linux .desktop)
   agy-hud setup                           One-command setup: enable autostart + install OS launcher
+  agy-hud pulse [status|export|open]      CLI Pulse integration: status, JSON bridge payload, or open app
 `);
 }
 
@@ -281,6 +288,30 @@ function cmdSetup(flags) {
   console.log(JSON.stringify({ autostart, launcher }, null, 2));
 }
 
+function cmdPulse(flags) {
+  const config = loadConfig();
+  const sub = flags.positional[0] || 'status';
+  if (sub === 'open') {
+    const res = openCliPulseApp();
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+  if (sub === 'export') {
+    const snap = collectSnapshot({ config });
+    snap.alerts = evaluateAlerts(snap, config);
+    const payload = buildPulseBridgePayload(snap, config);
+    if (flags.out) {
+      fs.writeFileSync(flags.out, JSON.stringify(payload, null, 2) + '\n', 'utf8');
+      console.log(`Exported CLI Pulse bridge snapshot to ${flags.out}`);
+    } else {
+      writePulseBridgeFile(payload, { force: true });
+      console.log(JSON.stringify(payload, null, 2));
+    }
+    return;
+  }
+  console.log(JSON.stringify(getCliPulseStatus(config), null, 2));
+}
+
 async function main() {
   const [cmd = 'help', ...rest] = process.argv.slice(2);
   const flags = parseFlags(rest);
@@ -296,6 +327,7 @@ async function main() {
   if (cmd === 'autostart') return cmdAutostart(flags);
   if (cmd === 'launcher') return cmdLauncher(flags);
   if (cmd === 'setup') return cmdSetup(flags);
+  if (cmd === 'pulse') return cmdPulse(flags);
   printHelp();
 }
 

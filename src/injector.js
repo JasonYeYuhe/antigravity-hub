@@ -120,6 +120,7 @@ function buildFloatingPillScript(apiBaseUrl) {
           <div id="dAlerts"></div>
           <div class="bar-wrap"><div class="bar" id="dBar" style="width:0%"></div></div>
           <div class="row"><span id="dCtxText">0 / 0</span><span id="dCtxPct">0.0%</span></div>
+          <div class="row muted" id="dBurnRow" style="display:none;font-size:11px"><span id="dBurnRate"></span><span id="dTurnsLeft"></span></div>
           <div class="sec" id="dQuotaSec">
             <div class="row"><span class="sec-title" id="lblFiveHour" style="margin:0">5H Quota</span><span id="dFiveHourPct">0%</span></div>
             <div class="bar-wrap"><div class="bar" id="dFiveHourBar" style="width:0%"></div></div>
@@ -146,6 +147,13 @@ function buildFloatingPillScript(apiBaseUrl) {
             <div class="sec-title" id="lblModels">Models</div>
             <div id="dModels"></div>
           </div>
+          <div class="sec" id="dPulseSec">
+            <div class="row" style="align-items:center">
+              <span class="sec-title" id="lblPulse" style="margin:0">CLI Pulse</span>
+              <button class="icon-btn" id="openCliPulse" type="button">CLI Pulse ↗</button>
+            </div>
+            <div id="dPulseProviders" style="margin-top:4px"></div>
+          </div>
         </div>
         <div class="pill" id="pill" title="Click: toggle HUD · Drag: move · Double-click: collapse">
           <span class="dot" id="dot"></span>
@@ -167,7 +175,25 @@ function buildFloatingPillScript(apiBaseUrl) {
     const langBtn = shadow.getElementById('langToggle');
     let lang = localStorage.getItem(LANG_KEY) || localStorage.getItem(LEGACY_LANG_KEY) || 'en';
     let lastData = null;
+    let lastDataAtMs = Date.now();
+    let lastPathname = window.location.pathname;
     let langOverrideUntil = 0;
+    let tickTimer = null;
+
+    function getActiveTabConversationId() {
+      const m = String(window.location.pathname || '').match(/\/c\/([0-9a-f-]{36})/i);
+      return m ? m[1] : null;
+    }
+
+    function pickDisplayedSession(data) {
+      if (!data) return null;
+      const tabId = getActiveTabConversationId();
+      if (tabId && Array.isArray(data.sessions)) {
+        const matched = data.sessions.find((s) => s.conversationId && s.conversationId.toLowerCase() === tabId.toLowerCase());
+        if (matched) return matched;
+      }
+      return data.activeSession || null;
+    }
 
     function applyLangLabels() {
       const isZh = lang === 'zh';
@@ -180,6 +206,7 @@ function buildFloatingPillScript(apiBaseUrl) {
       shadow.getElementById('lblModels').textContent = isZh ? '按模型统计' : 'Models';
       shadow.getElementById('lblFiveHour').textContent = isZh ? '5 小时额度 (5H)' : '5-Hour Quota (5H)';
       shadow.getElementById('lblWeekly').textContent = isZh ? '每周额度 (7D)' : 'Weekly Quota (7D)';
+      shadow.getElementById('lblPulse').textContent = isZh ? 'CLI Pulse 联动' : 'CLI Pulse Bridge';
     }
 
     langBtn.addEventListener('click', () => {
@@ -276,6 +303,7 @@ function buildFloatingPillScript(apiBaseUrl) {
     document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('pointerdown', onDocPointerDown, true);
     window.__agHudCleanup = () => {
+      if (tickTimer) clearInterval(tickTimer);
       window.removeEventListener('resize', onResize);
       document.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('pointerdown', onDocPointerDown, true);
@@ -354,6 +382,11 @@ function buildFloatingPillScript(apiBaseUrl) {
     shadow.getElementById('openFull').addEventListener('click', () => {
       window.open(apiBase, '_blank', 'noopener');
     });
+    shadow.getElementById('openCliPulse').addEventListener('click', () => {
+      fetch(apiBase + '/api/integrations/cli-pulse/open', { method: 'POST' }).catch(() => {
+        window.open('https://github.com/cli-pulse/cli-pulse', '_blank', 'noopener');
+      });
+    });
 
     function fmtNum(n) {
       const v = Number(n) || 0;
@@ -399,8 +432,11 @@ function buildFloatingPillScript(apiBaseUrl) {
       return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
 
-    function applySnapshot(data) {
-      lastData = data;
+    function applySnapshot(data, isTick = false) {
+      if (!isTick) {
+        lastData = data;
+        lastDataAtMs = Date.now();
+      }
       if (
         Date.now() >= langOverrideUntil &&
         data &&
@@ -413,7 +449,7 @@ function buildFloatingPillScript(apiBaseUrl) {
         applyLangLabels();
       }
       const isZh = lang === 'zh';
-      const active = data.activeSession;
+      const active = pickDisplayedSession(data);
       const pct = active ? active.contextPct : 0;
       const lvl = pct >= 85 ? ' crit' : pct >= 60 ? ' warn' : '';
       const alerts = Array.isArray(data.alerts) ? data.alerts : [];
@@ -461,6 +497,18 @@ function buildFloatingPillScript(apiBaseUrl) {
       shadow.getElementById('dCtxText').textContent = active ? (fmtNum(active.latestContextTokens) + ' / ' + fmtNum(active.contextWindow)) : '0 / 0';
       shadow.getElementById('dCtxPct').textContent = pct.toFixed(1) + '%';
 
+      const burnRow = shadow.getElementById('dBurnRow');
+      const br = active && active.burnRate ? active.burnRate : null;
+      if (br && br.avgDeltaPerTurn > 0) {
+        burnRow.style.display = 'flex';
+        shadow.getElementById('dBurnRate').textContent = (isZh ? '均增 +' : 'Avg +') + fmtNum(br.avgDeltaPerTurn) + (isZh ? '/轮' : '/turn');
+        shadow.getElementById('dTurnsLeft').textContent = br.estTurnsTo85Pct !== null
+          ? (isZh ? ('约 ' + br.estTurnsTo85Pct + ' 轮达 85%') : ('~' + br.estTurnsTo85Pct + ' turns to 85%'))
+          : '';
+      } else {
+        burnRow.style.display = 'none';
+      }
+
       if (fh) {
         const fPct = Math.min(100, Number(fh.usedPct) || 0);
         const fLvl = fPct >= 90 ? ' crit' : fPct >= 70 ? ' warn' : '';
@@ -494,13 +542,16 @@ function buildFloatingPillScript(apiBaseUrl) {
       const ch = active && active.cacheHealth ? active.cacheHealth : null;
       const cacheBar = shadow.getElementById('dCacheBar');
       if (ch) {
-        cacheBar.className = 'cache-bar ' + ch.state;
+        const elapsedSec = Math.max(0, Math.floor((Date.now() - lastDataAtMs) / 1000));
+        const liveTtl = Math.max(0, (Number(ch.ttlRemainingSec) || 0) - elapsedSec);
+        const liveState = liveTtl <= 0 ? 'cold' : liveTtl <= 45 ? 'cooling' : ch.state;
+        cacheBar.className = 'cache-bar ' + liveState;
         const label = isZh
-          ? (ch.state === 'warm' ? ('缓存热态 · 剩余 ' + fmtTtl(ch.ttlRemainingSec))
-            : ch.state === 'cooling' ? ('缓存即将过期 · ' + fmtTtl(ch.ttlRemainingSec))
+          ? (liveState === 'warm' ? ('缓存热态 · 剩余 ' + fmtTtl(liveTtl))
+            : liveState === 'cooling' ? ('缓存即将过期 · ' + fmtTtl(liveTtl))
             : '缓存已冷却')
-          : (ch.state === 'warm' ? ('Cache Warm · ' + fmtTtl(ch.ttlRemainingSec) + ' left')
-            : ch.state === 'cooling' ? ('Cache Expiring · ' + fmtTtl(ch.ttlRemainingSec))
+          : (liveState === 'warm' ? ('Cache Warm · ' + fmtTtl(liveTtl) + ' left')
+            : liveState === 'cooling' ? ('Cache Expiring · ' + fmtTtl(liveTtl))
             : 'Cache Cold');
         shadow.getElementById('dCacheState').textContent = label;
         shadow.getElementById('dCacheHit').textContent = (isZh ? '命中 ' : 'Hit ') + ch.hitRate + '%';
@@ -528,7 +579,42 @@ function buildFloatingPillScript(apiBaseUrl) {
       shadow.getElementById('dModels').innerHTML = models.map((m) =>
         '<div class="row"><span class="muted">' + esc(fmtModel(m.model)) + '</span><span>' + m.cacheHitRate + '% · $' + m.costUsd.toFixed(2) + '</span></div>'
       ).join('');
+
+      const cp = data.cliPulse || null;
+      const pulseSec = shadow.getElementById('dPulseSec');
+      if (cp && cp.enabled === false) {
+        pulseSec.style.display = 'none';
+      } else if (cp) {
+        pulseSec.style.display = 'block';
+        shadow.getElementById('openCliPulse').textContent = cp.installed
+          ? (isZh ? '打开 CLI Pulse ↗' : 'Open CLI Pulse ↗')
+          : (isZh ? '获取 CLI Pulse ↗' : 'Get CLI Pulse ↗');
+        const provs = Array.isArray(cp.providers) ? cp.providers.slice(0, 4) : [];
+        if (provs.length > 0) {
+          shadow.getElementById('dPulseProviders').innerHTML = provs.map((p) =>
+            '<div class="row"><span class="muted">' + esc(p.name) + (p.plan ? (' · ' + esc(p.plan)) : '') + '</span><span>' +
+              (p.usedPct !== null ? (Math.round(p.usedPct) + '% ' + (isZh ? '已用' : 'used')) : (p.costTodayUsd !== null ? ('$' + p.costTodayUsd.toFixed(2)) : esc(p.status))) +
+            '</span></div>'
+          ).join('');
+        } else {
+          shadow.getElementById('dPulseProviders').innerHTML =
+            '<div class="muted" style="font-size:11px">' +
+              (cp.installed
+                ? (isZh ? '已检测到本机 CLI Pulse · /api/pulse 桥接就绪' : 'CLI Pulse detected · /api/pulse bridge ready')
+                : (isZh ? '联动 CLI Pulse 同步 50+ AI 额度与手机远程控制' : 'Pair with CLI Pulse for 50+ AI quotas & phone control')) +
+            '</div>';
+        }
+      }
     }
+
+    tickTimer = setInterval(() => {
+      if (!lastData) return;
+      const changedPath = window.location.pathname !== lastPathname;
+      if (changedPath) lastPathname = window.location.pathname;
+      if (changedPath || drawer.classList.contains('open')) {
+        applySnapshot(lastData, true);
+      }
+    }, 1000);
 
     async function fetchOnce() {
       try {

@@ -48,7 +48,20 @@ node bin/cli.js config set alerts.dailyBudgetUsd 15
 # 8. Manage login autostart or 1-click OS launcher individually
 node bin/cli.js autostart enable|disable|status
 node bin/cli.js launcher install|uninstall|status
+
+# 9. CLI Pulse integration bridge (status, standardized JSON payload, or open CLI Pulse)
+node bin/cli.js pulse status
+node bin/cli.js pulse export
+node bin/cli.js pulse open
 ```
+
+## CLI Pulse Integration
+
+**Antigravity HUD** includes a built-in local bridge for [CLI Pulse](https://github.com/cli-pulse/cli-pulse):
+
+- **Telemetry Bridge (`GET /api/pulse` & `~/.config/antigravity-hud/pulse-snapshot.json`)**: Exposes a versioned (`schemaVersion: 1`) JSON snapshot of Antigravity's active session context, burn rate, cache TTL, tool bloat, 5H/7D rolling usage, and alerts.
+- **Multi-Provider Sync**: Place or point `cliPulse.snapshotPath` to a JSON file (`~/.config/antigravity-hud/cli-pulse-providers.json`) with `{ "providers": [{ "name": "Claude", "plan": "Max", "usedPct": 42, "costTodayUsd": 3.5 }] }` to display multi-provider quotas directly inside Antigravity's floating HUD and Web UI.
+- **One-Click Launch**: Auto-detects locally installed `CLI Pulse.app` on macOS (without reading any private credentials or Keychain) for one-click access from the HUD drawer.
 
 ## Cross-Platform Support
 

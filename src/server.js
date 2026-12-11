@@ -8,6 +8,12 @@ const { analyzeSessionCache } = require('./cache-advisor');
 const { getBrainDir } = require('./platform');
 const { loadConfig, saveConfig, getConfigPath } = require('./config');
 const { evaluateAlerts } = require('./alerts');
+const {
+  buildPulseBridgePayload,
+  getCliPulseStatus,
+  openCliPulseApp,
+  writePulseBridgeFile
+} = require('./cli-pulse');
 
 const UI_DIR = path.join(__dirname, 'ui');
 
@@ -73,8 +79,14 @@ function createDashboardServer(options = {}) {
       lang: config.lang,
       cacheTtlSec: config.cacheTtlSec,
       quota: config.quota,
+      cliPulse: config.cliPulse,
       alerts: config.alerts
     };
+    const cliPulseStatus = getCliPulseStatus(config, { bridgeFilePath: options.bridgeFilePath });
+    snapshot.cliPulse = cliPulseStatus;
+    if (config.cliPulse?.enabled !== false && config.cliPulse?.writeBridgeFile !== false) {
+      writePulseBridgeFile(buildPulseBridgePayload(snapshot, config), { filePath: options.bridgeFilePath });
+    }
     return snapshot;
   }
 
@@ -146,6 +158,17 @@ function createDashboardServer(options = {}) {
 
     if (pathname === '/api/snapshot') {
       return sendJson(res, 200, buildFullSnapshot());
+    }
+
+    if (pathname === '/api/pulse') {
+      const config = loadConfig({ configPath });
+      const snap = buildFullSnapshot();
+      return sendJson(res, 200, buildPulseBridgePayload(snap, config));
+    }
+
+    if (pathname === '/api/integrations/cli-pulse/open' && req.method === 'POST') {
+      const result = openCliPulseApp();
+      return sendJson(res, 200, { ok: true, ...result });
     }
 
     if (pathname === '/api/stream') {

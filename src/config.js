@@ -13,6 +13,11 @@ const DEFAULT_CONFIG = Object.freeze({
     weeklyBudgetUsd: 50,
     fiveHourBudgetUsd: 10
   },
+  cliPulse: {
+    enabled: true,
+    writeBridgeFile: true,
+    snapshotPath: ''
+  },
   alerts: {
     enabled: true,
     dailyBudgetUsd: 10,
@@ -74,6 +79,7 @@ function sanitizePricingOverrides(raw) {
 function mergeConfig(partial = {}) {
   const rawAlerts = partial.alerts && typeof partial.alerts === 'object' ? partial.alerts : {};
   const rawQuota = partial.quota && typeof partial.quota === 'object' ? partial.quota : {};
+  const rawCliPulse = partial.cliPulse && typeof partial.cliPulse === 'object' ? partial.cliPulse : {};
   const rawLang = String(partial.lang || DEFAULT_CONFIG.lang).toLowerCase();
   const lang = rawLang === 'zh' || rawLang === 'zh-cn' ? 'zh' : 'en';
   return {
@@ -84,6 +90,14 @@ function mergeConfig(partial = {}) {
     quota: {
       weeklyBudgetUsd: clampNumber(rawQuota.weeklyBudgetUsd, DEFAULT_CONFIG.quota.weeklyBudgetUsd, 0, 100000),
       fiveHourBudgetUsd: clampNumber(rawQuota.fiveHourBudgetUsd, DEFAULT_CONFIG.quota.fiveHourBudgetUsd, 0, 100000)
+    },
+    cliPulse: {
+      enabled: rawCliPulse.enabled !== undefined ? Boolean(rawCliPulse.enabled) : DEFAULT_CONFIG.cliPulse.enabled,
+      writeBridgeFile:
+        rawCliPulse.writeBridgeFile !== undefined
+          ? Boolean(rawCliPulse.writeBridgeFile)
+          : DEFAULT_CONFIG.cliPulse.writeBridgeFile,
+      snapshotPath: typeof rawCliPulse.snapshotPath === 'string' ? rawCliPulse.snapshotPath.trim() : ''
     },
     alerts: {
       enabled: rawAlerts.enabled !== undefined ? Boolean(rawAlerts.enabled) : DEFAULT_CONFIG.alerts.enabled,
@@ -128,6 +142,10 @@ function saveConfig(nextConfig, options = {}) {
     alerts: {
       ...current.alerts,
       ...(nextConfig && typeof nextConfig.alerts === 'object' ? nextConfig.alerts : {})
+    },
+    cliPulse: {
+      ...current.cliPulse,
+      ...(nextConfig && typeof nextConfig.cliPulse === 'object' ? nextConfig.cliPulse : {})
     },
     pricingOverrides:
       nextConfig && nextConfig.pricingOverrides !== undefined

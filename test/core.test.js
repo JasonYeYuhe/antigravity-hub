@@ -25,6 +25,12 @@ const { analyzeSessionCache } = require('../src/cache-advisor');
 const { evaluateAlerts, createAlertNotifier } = require('../src/alerts');
 const { enableAutostart, disableAutostart, getAutostartStatus, getAutostartConfigPath, LEGACY_LABELS } = require('../src/autostart');
 const { installLauncher, uninstallLauncher, getLauncherStatus } = require('../src/launcher');
+const {
+  buildPulseBridgePayload,
+  detectCliPulse,
+  readExternalProviderSnapshot,
+  writePulseBridgeFile
+} = require('../src/cli-pulse');
 
 test('platform resolves cross-platform paths and dry-run launch spec', () => {
   assert.equal(getAppDataDir({ ANTIGRAVITY_DATA_DIR: '/tmp/custom-agy' }), path.resolve('/tmp/custom-agy'));
@@ -286,6 +292,12 @@ test('dashboard server serves health, snapshot, SSE stream, search, export, and 
     assert.equal(htmlRes.status, 200);
     const html = await htmlRes.text();
     assert.ok(html.includes('Antigravity HUD'));
+
+    const pulseRes = await fetch(`${info.url}/api/pulse`);
+    assert.equal(pulseRes.status, 200);
+    const pulse = await pulseRes.json();
+    assert.equal(pulse.schemaVersion, 1);
+    assert.equal(pulse.provider, 'antigravity');
   } finally {
     await srv.stop();
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -433,6 +445,43 @@ test('collector computes per-model avgTokPerSec and avgDurationSec from turn tim
     assert.equal(snap.quota.weekly.turns, 1);
     assert.equal(snap.quota.fiveHour.turns, 1);
     assert.ok(snap.quota.weekly.budgetUsd > 0);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('cli-pulse bridge detects app, reads external provider snapshot, and writes pulse-snapshot.json', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hud-pulse-'));
+  try {
+    const fakeApp = path.join(tmpDir, 'CLI Pulse.app');
+    fs.mkdirSync(fakeApp, { recursive: true });
+    const detected = detectCliPulse({ platform: 'darwin', homeDir: tmpDir, candidates: [fakeApp] });
+    assert.equal(detected.installed, true);
+    assert.equal(detected.appPath, fakeApp);
+
+    const extPath = path.join(tmpDir, 'providers.json');
+    fs.writeFileSync(
+      extPath,
+      JSON.stringify({
+        updatedAt: '2026-12-11T00:00:00Z',
+        providers: [{ id: 'claude', name: 'Claude', plan: 'Max', usedPct: 42, costTodayUsd: 3.5 }]
+      }),
+      'utf8'
+    );
+    const ext = readExternalProviderSnapshot({ snapshotPath: extPath });
+    assert.equal(ext.available, true);
+    assert.equal(ext.providers.length, 1);
+    assert.equal(ext.providers[0].name, 'Claude');
+    assert.equal(ext.providers[0].remainingPct, 58);
+
+    const bridgePath = path.join(tmpDir, 'pulse-snapshot.json');
+    const payload = buildPulseBridgePayload({ sessionCount: 2, activeSession: null, models: [], alerts: [] }, { port: 3789 });
+    const res = writePulseBridgeFile(payload, { filePath: bridgePath, force: true });
+    assert.equal(res.written, true);
+    assert.ok(fs.existsSync(bridgePath));
+    const parsed = JSON.parse(fs.readFileSync(bridgePath, 'utf8'));
+    assert.equal(parsed.schemaVersion, 1);
+    assert.equal(parsed.source, 'antigravity-hud');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

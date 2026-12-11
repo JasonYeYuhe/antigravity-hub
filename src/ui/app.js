@@ -510,6 +510,8 @@ function renderSnapshot(data) {
       </tr>`
     )
     .join('');
+
+  renderCliPulseCard(data.cliPulse || null);
 }
 
 async function fetchSnapshot() {
@@ -616,6 +618,66 @@ document.getElementById('fromDate').addEventListener('change', renderSessionsTab
 document.getElementById('toDate').addEventListener('change', renderSessionsTable);
 document.getElementById('exportCsvBtn').addEventListener('click', () => triggerExport('csv'));
 document.getElementById('exportJsonBtn').addEventListener('click', () => triggerExport('json'));
+
+function renderCliPulseCard(cp) {
+  const card = document.getElementById('cliPulseCard');
+  if (!card) return;
+  if (cp && cp.enabled === false) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = '';
+  const isZh = lang === 'zh';
+  document.getElementById('cliPulseTitle').textContent = isZh ? 'CLI Pulse 联动桥接' : 'CLI Pulse Integration';
+  document.getElementById('cliPulseSub').textContent = isZh
+    ? '本地实时遥测接口 (/api/pulse) 与多平台额度同步'
+    : 'Local telemetry bridge (/api/pulse) & multi-provider quota sync';
+  document.getElementById('copyPulseApiBtn').textContent = isZh ? '复制 /api/pulse' : 'Copy /api/pulse';
+  const openBtn = document.getElementById('openCliPulseWebBtn');
+  openBtn.textContent = cp && cp.installed
+    ? (isZh ? '打开 CLI Pulse ↗' : 'Open CLI Pulse ↗')
+    : (isZh ? '获取 CLI Pulse ↗' : 'Get CLI Pulse ↗');
+  const badge = document.getElementById('cliPulseBadge');
+  badge.textContent = cp && cp.installed
+    ? (isZh ? '已检测到本机 CLI Pulse' : 'CLI Pulse Detected')
+    : (isZh ? '桥接就绪' : 'Bridge Ready');
+
+  const body = document.getElementById('cliPulseBody');
+  const provs = Array.isArray(cp?.providers) ? cp.providers : [];
+  if (provs.length > 0) {
+    body.innerHTML = provs.map((p) => {
+      const right = p.usedPct !== null
+        ? `${Math.round(p.usedPct)}% ${isZh ? '已用' : 'used'}${p.costTodayUsd !== null ? ` · $${p.costTodayUsd.toFixed(2)}` : ''}`
+        : (p.costTodayUsd !== null ? `$${p.costTodayUsd.toFixed(2)}` : esc(p.status));
+      return `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--border)">
+        <span><b>${esc(p.name)}</b>${p.plan ? ` <span class="muted">(${esc(p.plan)})</span>` : ''}</span>
+        <span>${esc(right)}</span>
+      </div>`;
+    }).join('');
+  } else {
+    body.innerHTML = isZh
+      ? `Antigravity 实时上下文、缓存 TTL 与工具膨胀数据已通过 <code>${esc(cp?.bridgeUrl || 'http://127.0.0.1:3789/api/pulse')}</code> 和 <code>${esc(cp?.bridgeFilePath || '~/.config/antigravity-hud/pulse-snapshot.json')}</code> 对外暴露。`
+      : `Live Antigravity context, cache TTL &amp; bloat telemetry is exposed at <code>${esc(cp?.bridgeUrl || 'http://127.0.0.1:3789/api/pulse')}</code> and mirrored to <code>${esc(cp?.bridgeFilePath || '~/.config/antigravity-hud/pulse-snapshot.json')}</code>.`;
+  }
+}
+
+document.getElementById('openCliPulseWebBtn')?.addEventListener('click', () => {
+  fetch('/api/integrations/cli-pulse/open', { method: 'POST' }).catch(() => {
+    window.open('https://github.com/cli-pulse/cli-pulse', '_blank', 'noopener');
+  });
+});
+
+document.getElementById('copyPulseApiBtn')?.addEventListener('click', () => {
+  const url = (latestSnapshot?.cliPulse?.bridgeUrl) || (window.location.origin + '/api/pulse');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(() => {
+      const btn = document.getElementById('copyPulseApiBtn');
+      const prev = btn.textContent;
+      btn.textContent = lang === 'zh' ? '已复制 ✓' : 'Copied ✓';
+      setTimeout(() => { btn.textContent = prev; }, 1500);
+    }).catch(() => {});
+  }
+});
 
 document.getElementById('langBtn').addEventListener('click', () => {
   lang = lang === 'zh' ? 'en' : 'zh';

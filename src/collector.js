@@ -572,13 +572,38 @@ function collectSnapshot(options = {}) {
 
   const heatmap = Array.from(dailyMap.values()).sort((a, b) => a.date.localeCompare(b.date));
 
+  const computeBurnRate = (session) => {
+    const turns = Array.isArray(session.turns) ? session.turns : [];
+    const positives = [];
+    for (let i = 1; i < turns.length; i++) {
+      const delta = (turns[i].contextTokens || 0) - (turns[i - 1].contextTokens || 0);
+      if (delta > 0) positives.push(delta);
+    }
+    const recent = positives.slice(-6);
+    const avgDeltaPerTurn = recent.length > 0 ? Math.round(recent.reduce((a, b) => a + b, 0) / recent.length) : 0;
+    const windowSize = Number(session.contextWindow) || 1000000;
+    const current = Number(session.latestContextTokens) || 0;
+    const target85 = Math.round(windowSize * 0.85);
+    const rem85 = Math.max(0, target85 - current);
+    const remFull = Math.max(0, windowSize - current);
+    return {
+      avgDeltaPerTurn,
+      estTurnsTo85Pct: avgDeltaPerTurn > 0 ? Math.max(0, Math.floor(rem85 / avgDeltaPerTurn)) : null,
+      estTurnsToFull: avgDeltaPerTurn > 0 ? Math.max(0, Math.floor(remFull / avgDeltaPerTurn)) : null
+    };
+  };
+
+  for (let i = 0; i < Math.min(10, sessions.length); i++) {
+    sessions[i].burnRate = computeBurnRate(sessions[i]);
+    sessions[i].cacheHealth = analyzeSessionCache(sessions[i], now, config.cacheTtlSec, {
+      contextWarnPct: config.alerts?.contextWarnPct ?? 75,
+      coolingThresholdSec: config.alerts?.cacheCoolingSec ?? 45
+    });
+  }
+
   const activeSession = sessions[0]
     ? {
         ...sessions[0],
-        cacheHealth: analyzeSessionCache(sessions[0], now, config.cacheTtlSec, {
-          contextWarnPct: config.alerts?.contextWarnPct ?? 75,
-          coolingThresholdSec: config.alerts?.cacheCoolingSec ?? 45
-        }),
         turns: sessions[0].turns.slice(-40)
       }
     : null;
