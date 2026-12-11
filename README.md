@@ -1,6 +1,6 @@
 # Antigravity HUD
 
-[![CI](https://github.com/JasonYeYuhe/antigravity-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/JasonYeYuhe/antigravity-hub/actions/workflows/ci.yml)
+[![CI](https://github.com/JasonYeYuhe/antigravity-hud/actions/workflows/ci.yml/badge.svg)](https://github.com/JasonYeYuhe/antigravity-hud/actions/workflows/ci.yml)
 
 A clean, zero-dependency context, prompt-cache, tool-bloat & cost HUD for **Google Antigravity** — built **macOS-first** with cross-platform support (Windows & Linux).
 
