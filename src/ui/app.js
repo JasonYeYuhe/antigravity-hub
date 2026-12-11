@@ -88,6 +88,7 @@ let theme = localStorage.getItem('ag_hud_theme') || localStorage.getItem('ag_hub
 let selectedSessionId = null;
 let selectedSessionDetail = null;
 let latestSnapshot = null;
+let langOverrideUntil = 0;
 
 document.documentElement.dataset.theme = theme;
 
@@ -386,7 +387,13 @@ function renderSessionsTable() {
 
 function renderSnapshot(data) {
   latestSnapshot = data;
-  if (data && data.config && (data.config.lang === 'en' || data.config.lang === 'zh') && data.config.lang !== lang) {
+  if (
+    Date.now() >= langOverrideUntil &&
+    data &&
+    data.config &&
+    (data.config.lang === 'en' || data.config.lang === 'zh') &&
+    data.config.lang !== lang
+  ) {
     lang = data.config.lang;
     localStorage.setItem('ag_hud_lang', lang);
     applyI18n();
@@ -612,7 +619,11 @@ document.getElementById('exportJsonBtn').addEventListener('click', () => trigger
 
 document.getElementById('langBtn').addEventListener('click', () => {
   lang = lang === 'zh' ? 'en' : 'zh';
+  langOverrideUntil = Date.now() + 2500;
   localStorage.setItem('ag_hud_lang', lang);
+  if (latestSnapshot && latestSnapshot.config) {
+    latestSnapshot.config.lang = lang;
+  }
   applyI18n();
   if (latestSnapshot) renderSnapshot(latestSnapshot);
   fetch('/api/config', {

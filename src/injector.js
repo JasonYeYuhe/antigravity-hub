@@ -167,6 +167,7 @@ function buildFloatingPillScript(apiBaseUrl) {
     const langBtn = shadow.getElementById('langToggle');
     let lang = localStorage.getItem(LANG_KEY) || localStorage.getItem(LEGACY_LANG_KEY) || 'en';
     let lastData = null;
+    let langOverrideUntil = 0;
 
     function applyLangLabels() {
       const isZh = lang === 'zh';
@@ -183,7 +184,11 @@ function buildFloatingPillScript(apiBaseUrl) {
 
     langBtn.addEventListener('click', () => {
       lang = lang === 'zh' ? 'en' : 'zh';
+      langOverrideUntil = Date.now() + 2500;
       try { localStorage.setItem(LANG_KEY, lang); } catch {}
+      if (lastData && lastData.config) {
+        lastData.config.lang = lang;
+      }
       applyLangLabels();
       if (lastData) applySnapshot(lastData);
       fetch(apiBase + '/api/config', {
@@ -396,7 +401,13 @@ function buildFloatingPillScript(apiBaseUrl) {
 
     function applySnapshot(data) {
       lastData = data;
-      if (data && data.config && (data.config.lang === 'en' || data.config.lang === 'zh') && data.config.lang !== lang) {
+      if (
+        Date.now() >= langOverrideUntil &&
+        data &&
+        data.config &&
+        (data.config.lang === 'en' || data.config.lang === 'zh') &&
+        data.config.lang !== lang
+      ) {
         lang = data.config.lang;
         try { localStorage.setItem(LANG_KEY, lang); } catch {}
         applyLangLabels();
