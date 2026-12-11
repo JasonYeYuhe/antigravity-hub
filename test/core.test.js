@@ -306,6 +306,7 @@ test('dashboard server serves health, snapshot, SSE stream, search, export, and 
 
 test('injector builds draggable SSE Shadow DOM HUD pill and cleans up legacy hosts', () => {
   const script = buildFloatingPillScript('http://127.0.0.1:3789');
+  assert.doesNotThrow(() => new Function(script));
   assert.ok(script.includes('ag-hud-pill-host'));
   assert.ok(script.includes('ag-hub-pill-host'));
   assert.ok(script.includes('ag-good-ui-pill-host'));

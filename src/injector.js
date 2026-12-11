@@ -176,12 +176,16 @@ function buildFloatingPillScript(apiBaseUrl) {
     let lang = localStorage.getItem(LANG_KEY) || localStorage.getItem(LEGACY_LANG_KEY) || 'en';
     let lastData = null;
     let lastDataAtMs = Date.now();
-    let lastPathname = window.location.pathname;
+    let lastHref = window.location.href;
     let langOverrideUntil = 0;
     let tickTimer = null;
 
     function getActiveTabConversationId() {
-      const m = String(window.location.pathname || '').match(/\/c\/([0-9a-f-]{36})/i);
+      try {
+        const focused = new URLSearchParams(window.location.search).get('focused');
+        if (focused) return focused;
+      } catch {}
+      const m = String(window.location.pathname || '').match(new RegExp('/c/([0-9a-f-]{36})', 'i'));
       return m ? m[1] : null;
     }
 
@@ -609,9 +613,9 @@ function buildFloatingPillScript(apiBaseUrl) {
 
     tickTimer = setInterval(() => {
       if (!lastData) return;
-      const changedPath = window.location.pathname !== lastPathname;
-      if (changedPath) lastPathname = window.location.pathname;
-      if (changedPath || drawer.classList.contains('open')) {
+      const changedHref = window.location.href !== lastHref;
+      if (changedHref) lastHref = window.location.href;
+      if (changedHref || drawer.classList.contains('open')) {
         applySnapshot(lastData, true);
       }
     }, 1000);
