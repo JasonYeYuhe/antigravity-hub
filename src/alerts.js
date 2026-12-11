@@ -86,16 +86,16 @@ function escapeAppleScript(str) {
 function sendDesktopNotification(title, message, platform = process.platform) {
   try {
     if (platform === 'darwin') {
-      const script = `display notification "${escapeAppleScript(message)}" with title "Antigravity Hub" subtitle "${escapeAppleScript(title)}"`;
+      const script = `display notification "${escapeAppleScript(message)}" with title "Antigravity HUD" subtitle "${escapeAppleScript(title)}"`;
       spawn('osascript', ['-e', script], { detached: true, stdio: 'ignore' }).unref();
       return true;
     }
     if (platform === 'linux') {
-      spawn('notify-send', [`Antigravity Hub — ${title}`, message], { detached: true, stdio: 'ignore' }).unref();
+      spawn('notify-send', [`Antigravity HUD — ${title}`, message], { detached: true, stdio: 'ignore' }).unref();
       return true;
     }
     if (platform === 'win32') {
-      const ps = `[void][System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms');$n=New-Object System.Windows.Forms.NotifyIcon;$n.Icon=[System.Drawing.SystemIcons]::Information;$n.Visible=$true;$n.ShowBalloonTip(4000,'Antigravity Hub - ${String(title).replace(/'/g, "''")}','${String(message).replace(/'/g, "''")}',[System.Windows.Forms.ToolTipIcon]::Info)`;
+      const ps = `[void][System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms');$n=New-Object System.Windows.Forms.NotifyIcon;$n.Icon=[System.Drawing.SystemIcons]::Information;$n.Visible=$true;$n.ShowBalloonTip(4000,'Antigravity HUD - ${String(title).replace(/'/g, "''")}','${String(message).replace(/'/g, "''")}',[System.Windows.Forms.ToolTipIcon]::Info)`;
       spawn('powershell', ['-NoProfile', '-Command', ps], { detached: true, stdio: 'ignore' }).unref();
       return true;
     }

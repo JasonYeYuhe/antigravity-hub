@@ -83,8 +83,8 @@ const I18N = {
   }
 };
 
-let lang = localStorage.getItem('ag_hub_lang') || localStorage.getItem('ag_good_ui_lang') || 'en';
-let theme = localStorage.getItem('ag_hub_theme') || localStorage.getItem('ag_good_ui_theme') || 'dark';
+let lang = localStorage.getItem('ag_hud_lang') || localStorage.getItem('ag_hub_lang') || localStorage.getItem('ag_good_ui_lang') || 'en';
+let theme = localStorage.getItem('ag_hud_theme') || localStorage.getItem('ag_hub_theme') || localStorage.getItem('ag_good_ui_theme') || 'dark';
 let selectedSessionId = null;
 let selectedSessionDetail = null;
 let latestSnapshot = null;
@@ -388,7 +388,7 @@ function renderSnapshot(data) {
   latestSnapshot = data;
   if (data && data.config && (data.config.lang === 'en' || data.config.lang === 'zh') && data.config.lang !== lang) {
     lang = data.config.lang;
-    localStorage.setItem('ag_hub_lang', lang);
+    localStorage.setItem('ag_hud_lang', lang);
     applyI18n();
   }
   renderAlerts(data.alerts || []);
@@ -612,7 +612,7 @@ document.getElementById('exportJsonBtn').addEventListener('click', () => trigger
 
 document.getElementById('langBtn').addEventListener('click', () => {
   lang = lang === 'zh' ? 'en' : 'zh';
-  localStorage.setItem('ag_hub_lang', lang);
+  localStorage.setItem('ag_hud_lang', lang);
   applyI18n();
   if (latestSnapshot) renderSnapshot(latestSnapshot);
   fetch('/api/config', {
@@ -624,7 +624,7 @@ document.getElementById('langBtn').addEventListener('click', () => {
 
 document.getElementById('themeBtn').addEventListener('click', () => {
   theme = theme === 'dark' ? 'light' : 'dark';
-  localStorage.setItem('ag_hub_theme', theme);
+  localStorage.setItem('ag_hud_theme', theme);
   document.documentElement.dataset.theme = theme;
 });
 

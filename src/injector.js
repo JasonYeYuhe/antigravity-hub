@@ -11,19 +11,27 @@ const { discoverCdpTargets, evaluateInTarget } = require('./cdp');
 function buildFloatingPillScript(apiBaseUrl) {
   const safeUrl = JSON.stringify(apiBaseUrl);
   return `(() => {
-    const HOST_ID = 'ag-hub-pill-host';
-    const LEGACY_ID = 'ag-good-ui-pill-host';
-    const POS_KEY = 'ag_hub_pill_pos_v1';
-    const MIN_KEY = 'ag_hub_pill_min_v1';
-    const LANG_KEY = 'ag_hub_lang';
+    const HOST_ID = 'ag-hud-pill-host';
+    const LEGACY_IDS = ['ag-hub-pill-host', 'ag-good-ui-pill-host'];
+    const POS_KEY = 'ag_hud_pill_pos_v1';
+    const LEGACY_POS_KEY = 'ag_hub_pill_pos_v1';
+    const MIN_KEY = 'ag_hud_pill_min_v1';
+    const LEGACY_MIN_KEY = 'ag_hub_pill_min_v1';
+    const LANG_KEY = 'ag_hud_lang';
+    const LEGACY_LANG_KEY = 'ag_hub_lang';
 
+    if (typeof window.__agHudCleanup === 'function') {
+      try { window.__agHudCleanup(); } catch {}
+    }
     if (typeof window.__agHubCleanup === 'function') {
       try { window.__agHubCleanup(); } catch {}
     }
     const existing = document.getElementById(HOST_ID);
     if (existing) existing.remove();
-    const legacy = document.getElementById(LEGACY_ID);
-    if (legacy) legacy.remove();
+    for (const legacyId of LEGACY_IDS) {
+      const legacy = document.getElementById(legacyId);
+      if (legacy) legacy.remove();
+    }
 
     const host = document.createElement('div');
     host.id = HOST_ID;
@@ -99,10 +107,10 @@ function buildFloatingPillScript(apiBaseUrl) {
       <div class="wrap">
         <div class="drawer" id="drawer">
           <div class="d-head">
-            <div class="d-title">Antigravity Hub <span class="d-badge" id="dMode">SSE</span></div>
+            <div class="d-title">Antigravity HUD <span class="d-badge" id="dMode">SSE</span></div>
             <div class="d-actions">
               <button class="icon-btn" id="langToggle" type="button" title="Switch language">EN / 中文</button>
-              <button class="icon-btn" id="openFull" type="button">Full Hub ↗</button>
+              <button class="icon-btn" id="openFull" type="button">Full HUD ↗</button>
               <button class="icon-btn" id="minBtn" type="button" title="Collapse pill">−</button>
               <button class="icon-btn" id="closeDrawer" type="button">×</button>
             </div>
@@ -139,7 +147,7 @@ function buildFloatingPillScript(apiBaseUrl) {
             <div id="dModels"></div>
           </div>
         </div>
-        <div class="pill" id="pill" title="Click: toggle Hub · Drag: move · Double-click: collapse">
+        <div class="pill" id="pill" title="Click: toggle HUD · Drag: move · Double-click: collapse">
           <span class="dot" id="dot"></span>
           <span id="pct">--%</span>
           <span class="muted hide-min" id="cost">$0.00</span>
@@ -157,13 +165,13 @@ function buildFloatingPillScript(apiBaseUrl) {
     const costEl = shadow.getElementById('cost');
     const modeEl = shadow.getElementById('dMode');
     const langBtn = shadow.getElementById('langToggle');
-    let lang = localStorage.getItem(LANG_KEY) || 'en';
+    let lang = localStorage.getItem(LANG_KEY) || localStorage.getItem(LEGACY_LANG_KEY) || 'en';
     let lastData = null;
 
     function applyLangLabels() {
       const isZh = lang === 'zh';
       langBtn.textContent = isZh ? 'EN' : '中文';
-      shadow.getElementById('openFull').textContent = isZh ? '完整看板 ↗' : 'Full Hub ↗';
+      shadow.getElementById('openFull').textContent = isZh ? '完整看板 ↗' : 'Full HUD ↗';
       shadow.getElementById('lblToday').textContent = isZh ? '今日' : 'Today';
       shadow.getElementById('lblMonth').textContent = isZh ? '本月' : 'Month';
       shadow.getElementById('lblSaved').textContent = isZh ? '缓存省下' : 'Saved';
@@ -227,7 +235,7 @@ function buildFloatingPillScript(apiBaseUrl) {
 
     function applySavedPos() {
       try {
-        const raw = localStorage.getItem(POS_KEY);
+        const raw = localStorage.getItem(POS_KEY) || localStorage.getItem(LEGACY_POS_KEY);
         if (!raw) return;
         const pos = JSON.parse(raw);
         if (typeof pos.left === 'number' && typeof pos.top === 'number') {
@@ -241,7 +249,7 @@ function buildFloatingPillScript(apiBaseUrl) {
       positionDrawer();
     }
 
-    if (localStorage.getItem(MIN_KEY) === '1') {
+    if ((localStorage.getItem(MIN_KEY) || localStorage.getItem(LEGACY_MIN_KEY)) === '1') {
       pill.classList.add('minimized');
     }
     applySavedPos();
@@ -262,7 +270,7 @@ function buildFloatingPillScript(apiBaseUrl) {
     window.addEventListener('resize', onResize);
     document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('pointerdown', onDocPointerDown, true);
-    window.__agHubCleanup = () => {
+    window.__agHudCleanup = () => {
       window.removeEventListener('resize', onResize);
       document.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('pointerdown', onDocPointerDown, true);

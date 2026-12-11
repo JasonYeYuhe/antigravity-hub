@@ -71,8 +71,8 @@ function detectInstalledClients(platform = process.platform, env = process.env, 
   });
 }
 
-function buildLaunchSpec(appPath, debugPort = 9222, platform = process.platform) {
-  const portArg = `--remote-debugging-port=${Number(debugPort) || 9222}`;
+function buildLaunchSpec(appPath, debugPort = 9223, platform = process.platform) {
+  const portArg = `--remote-debugging-port=${Number(debugPort) || 9223}`;
   if (platform === 'darwin') {
     return {
       command: 'open',
@@ -87,7 +87,7 @@ function buildLaunchSpec(appPath, debugPort = 9222, platform = process.platform)
 
 function launchAntigravityWithCdp(options = {}) {
   const platform = options.platform || process.platform;
-  const debugPort = Number(options.debugPort ?? 9222);
+  const debugPort = Number(options.debugPort ?? 9223);
   const clients = options.appPath ? [options.appPath] : detectInstalledClients(platform);
   if (clients.length === 0) {
     return { launched: false, error: 'No installed Antigravity client found.' };

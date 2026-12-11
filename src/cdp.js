@@ -1,8 +1,43 @@
 'use strict';
 
 const http = require('http');
+const net = require('net');
 
-const DEFAULT_CDP_PORTS = [9222, 9223, 9224, 9229, 9333];
+const DEFAULT_CDP_PORTS = [9223, 9222, 9224, 9229, 9333];
+
+function isPortInUse(port, host = '127.0.0.1', timeoutMs = 250) {
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ port: Number(port), host });
+    let settled = false;
+    const finish = (inUse) => {
+      if (settled) return;
+      settled = true;
+      try {
+        socket.destroy();
+      } catch {}
+      resolve(inUse);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once('connect', () => finish(true));
+    socket.once('timeout', () => finish(false));
+    socket.once('error', () => finish(false));
+  });
+}
+
+async function findAvailableCdpPort(preferredPort = DEFAULT_CDP_PORTS[0], candidatePorts = DEFAULT_CDP_PORTS) {
+  const ordered = [];
+  for (const p of [Number(preferredPort), ...candidatePorts]) {
+    if (Number.isInteger(p) && p >= 1024 && p <= 65535 && !ordered.includes(p)) {
+      ordered.push(p);
+    }
+  }
+  for (const port of ordered) {
+    if (!(await isPortInUse(port))) {
+      return port;
+    }
+  }
+  return ordered[0] || 9223;
+}
 
 function fetchJson(url, timeoutMs = 1200) {
   return new Promise((resolve, reject) => {
@@ -36,10 +71,17 @@ function isAntigravityPageTarget(target) {
   const url = String(target.url || '');
   const title = String(target.title || '');
   if (url.startsWith('devtools://') || url.startsWith('data:') || url.startsWith('about:')) return false;
-  if (title.toLowerCase().includes('antigravity') || url.includes('workbench') || url.includes('index.html')) {
+  if (
+    title.toLowerCase().includes('antigravity') ||
+    url.includes('workbench') ||
+    url.includes('index.html') ||
+    url.startsWith('file://') ||
+    url.startsWith('vscode-file://') ||
+    url.startsWith('app://')
+  ) {
     return true;
   }
-  return Boolean(url);
+  return false;
 }
 
 /**
@@ -131,6 +173,8 @@ async function evaluateInTarget(wsUrl, expression, timeoutMs = 4000) {
 
 module.exports = {
   DEFAULT_CDP_PORTS,
+  isPortInUse,
+  findAvailableCdpPort,
   discoverCdpTargets,
   evaluateInTarget,
   isAntigravityPageTarget

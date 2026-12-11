@@ -6,7 +6,7 @@ const path = require('path');
 
 const DEFAULT_CONFIG = Object.freeze({
   port: 3789,
-  cdpPort: 9222,
+  cdpPort: 9223,
   lang: 'en',
   cacheTtlSec: 300,
   quota: {
@@ -25,9 +25,21 @@ const DEFAULT_CONFIG = Object.freeze({
 });
 
 function getConfigPath(env = process.env, homeDir = os.homedir(), platform = process.platform) {
+  if (env.ANTIGRAVITY_HUD_CONFIG && env.ANTIGRAVITY_HUD_CONFIG.trim()) {
+    return path.resolve(env.ANTIGRAVITY_HUD_CONFIG.trim());
+  }
   if (env.ANTIGRAVITY_HUB_CONFIG && env.ANTIGRAVITY_HUB_CONFIG.trim()) {
     return path.resolve(env.ANTIGRAVITY_HUB_CONFIG.trim());
   }
+  if (platform === 'win32') {
+    const appData = env.APPDATA || path.join(homeDir, 'AppData', 'Roaming');
+    return path.join(appData, 'antigravity-hud', 'config.json');
+  }
+  const xdgConfig = env.XDG_CONFIG_HOME || path.join(homeDir, '.config');
+  return path.join(xdgConfig, 'antigravity-hud', 'config.json');
+}
+
+function getLegacyConfigPath(env = process.env, homeDir = os.homedir(), platform = process.platform) {
   if (platform === 'win32') {
     const appData = env.APPDATA || path.join(homeDir, 'AppData', 'Roaming');
     return path.join(appData, 'antigravity-hub', 'config.json');
@@ -90,11 +102,16 @@ function mergeConfig(partial = {}) {
 
 function loadConfig(options = {}) {
   const configPath = options.configPath || getConfigPath(options.env, options.homeDir, options.platform);
-  if (!fs.existsSync(configPath)) {
+  const readPath = fs.existsSync(configPath)
+    ? configPath
+    : (!options.configPath && fs.existsSync(getLegacyConfigPath(options.env, options.homeDir, options.platform))
+      ? getLegacyConfigPath(options.env, options.homeDir, options.platform)
+      : null);
+  if (!readPath) {
     return mergeConfig({});
   }
   try {
-    const raw = fs.readFileSync(configPath, 'utf8');
+    const raw = fs.readFileSync(readPath, 'utf8');
     const parsed = JSON.parse(raw);
     return mergeConfig(parsed);
   } catch {

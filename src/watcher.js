@@ -1,6 +1,6 @@
 'use strict';
 
-const { discoverCdpTargets, evaluateInTarget } = require('./cdp');
+const { discoverCdpTargets, evaluateInTarget, findAvailableCdpPort } = require('./cdp');
 const { buildFloatingPillScript } = require('./injector');
 const { createDashboardServer } = require('./server');
 const { collectSnapshot } = require('./collector');
@@ -8,10 +8,10 @@ const { loadConfig } = require('./config');
 const { evaluateAlerts, createAlertNotifier } = require('./alerts');
 const { launchAntigravityWithCdp } = require('./platform');
 
-const CHECK_HOST_EXPR = 'Boolean(document.getElementById("ag-hub-pill-host"))';
+const CHECK_HOST_EXPR = 'Boolean(document.getElementById("ag-hud-pill-host"))';
 
 /**
- * Start the Antigravity Hub server and continuously watch for Antigravity CDP windows,
+ * Start the Antigravity HUD server and continuously watch for Antigravity CDP windows,
  * automatically re-injecting the floating HUD pill and sending threshold notifications.
  */
 async function startWatchDaemon(options = {}) {
@@ -28,12 +28,13 @@ async function startWatchDaemon(options = {}) {
     configPath: options.configPath
   });
   const info = await srv.start();
-  onLog(`[watch] Antigravity Hub listening at ${info.url}`);
+  onLog(`[watch] Antigravity HUD listening at ${info.url}`);
 
   if (options.launch) {
     const existing = await discoverCdpTargets(cdpPorts);
     if (existing.length === 0) {
-      const launched = launchAntigravityWithCdp({ debugPort: config.cdpPort || 9222 });
+      const debugPort = await findAvailableCdpPort(config.cdpPort || 9223);
+      const launched = launchAntigravityWithCdp({ debugPort });
       if (launched.launched) {
         onLog(`[watch] Launched Antigravity with CDP port ${launched.debugPort}: ${launched.appPath}`);
       } else {
@@ -62,7 +63,7 @@ async function startWatchDaemon(options = {}) {
           if (!exists) {
             await evaluateInTarget(target.webSocketDebuggerUrl, script, 4000);
             injected += 1;
-            onLog(`[watch] Injected Antigravity Hub pill into "${target.title || target.url}" (port ${target.port})`);
+            onLog(`[watch] Injected Antigravity HUD pill into "${target.title || target.url}" (port ${target.port})`);
           }
         } catch {
           // Window may be navigating or closing; retry on next tick

@@ -10,7 +10,7 @@ const {
   launchAntigravityWithCdp,
   openUrlInBrowser
 } = require('../src/platform');
-const { discoverCdpTargets } = require('../src/cdp');
+const { discoverCdpTargets, findAvailableCdpPort } = require('../src/cdp');
 const { collectSnapshot, filterSessions, sessionsToCsv } = require('../src/collector');
 const { createDashboardServer } = require('../src/server');
 const { injectLivePill } = require('../src/injector');
@@ -44,23 +44,23 @@ function parseFlags(args) {
 }
 
 function printHelp() {
-  console.log(`antigravity-hub (agy-hub)
+  console.log(`antigravity-hud (agy-hud)
 
 Usage:
-  agy-hub check                           Check OS paths, Antigravity client, CDP, config & autostart
-  agy-hub summary                         Print token, context, cache, bloat & cost summary in terminal
-  agy-hub launch [--cdp-port 9222]        Launch Antigravity with CDP debugging enabled
-  agy-hub serve  [--port 3789] [--open]   Start the local Web Hub (--open to launch browser)
-  agy-hub live   [--port 3789]            Start server + one-shot CDP HUD pill injection
-  agy-hub watch  [--port 3789] [--launch] Daemon: auto re-inject HUD pill & send threshold alerts
-  agy-hub export [--format csv|json] [--out file] [--from YYYY-MM-DD] [--to YYYY-MM-DD]
+  agy-hud check                           Check OS paths, Antigravity client, CDP, config & autostart
+  agy-hud summary                         Print token, context, cache, bloat & cost summary in terminal
+  agy-hud launch [--cdp-port 9223]        Launch Antigravity with CDP debugging enabled (auto-picks free port)
+  agy-hud serve  [--port 3789] [--open]   Start the local Web HUD (--open to launch browser)
+  agy-hud live   [--port 3789]            Start server + one-shot CDP HUD pill injection
+  agy-hud watch  [--port 3789] [--launch] Daemon: auto re-inject HUD pill & send threshold alerts
+  agy-hud export [--format csv|json] [--out file] [--from YYYY-MM-DD] [--to YYYY-MM-DD]
                                           Export session usage report to stdout or file
-  agy-hub config [show|path|reset|set <key> <value>]
-                                          View or update ~/.config/antigravity-hub/config.json
-  agy-hub autostart enable|disable|status Manage login autostart (macOS LaunchAgent / Win / Linux)
-  agy-hub launcher install|uninstall|status
+  agy-hud config [show|path|reset|set <key> <value>]
+                                          View or update ~/.config/antigravity-hud/config.json
+  agy-hud autostart enable|disable|status Manage login autostart (macOS LaunchAgent / Win / Linux)
+  agy-hud launcher install|uninstall|status
                                           Install 1-click OS launcher (macOS .app / Win .vbs / Linux .desktop)
-  agy-hub setup                           One-command setup: enable autostart + install OS launcher
+  agy-hud setup                           One-command setup: enable autostart + install OS launcher
 `);
 }
 
@@ -74,10 +74,12 @@ async function cmdCheck() {
   const autostart = getAutostartStatus();
   const launcher = getLauncherStatus();
 
+  const suggestedCdpPort = await findAvailableCdpPort(config.cdpPort ?? 9223);
+
   console.log(
     JSON.stringify(
       {
-        name: 'antigravity-hub',
+        name: 'antigravity-hud',
         platform: process.platform,
         node: process.version,
         configPath: getConfigPath(),
@@ -87,6 +89,8 @@ async function cmdCheck() {
         installedClients: clients,
         autostart,
         launcher,
+        preferredCdpPort: config.cdpPort,
+        suggestedCdpPort,
         cdpTargets: cdpTargets.map((t) => ({ port: t.port, title: t.title, url: t.url }))
       },
       null,
@@ -101,7 +105,7 @@ function cmdSummary() {
   const alerts = evaluateAlerts(snap, config);
   const active = snap.activeSession;
 
-  console.log(`Antigravity Hub — ${snap.sessionCount} session(s)`);
+  console.log(`Antigravity HUD — ${snap.sessionCount} session(s)`);
   if (active) {
     console.log(`Active:   ${active.title} (${active.primaryModel})`);
     console.log(`Context:  ${active.contextPct}% (${active.latestContextTokens.toLocaleString()} / ${active.contextWindow.toLocaleString()})`);
@@ -136,7 +140,11 @@ function cmdSummary() {
 
 async function cmdLaunch(flags) {
   const config = loadConfig();
-  const debugPort = flags.cdpPort ?? config.cdpPort ?? 9222;
+  const requestedPort = flags.cdpPort ?? config.cdpPort ?? 9223;
+  const debugPort = await findAvailableCdpPort(requestedPort);
+  if (debugPort !== requestedPort) {
+    console.log(`Port ${requestedPort} is in use; switching to available CDP port ${debugPort}.`);
+  }
   const res = launchAntigravityWithCdp({ debugPort });
   if (!res.launched) {
     console.error(res.error);
@@ -150,7 +158,7 @@ async function cmdServe(flags, withLiveInject = false) {
   const config = loadConfig();
   const srv = createDashboardServer({ port: flags.port ?? config.port ?? 3789 });
   const info = await srv.start();
-  console.log(`Antigravity Hub running at ${info.url}`);
+  console.log(`Antigravity HUD running at ${info.url}`);
 
   if (flags.open) {
     openUrlInBrowser(info.url);
@@ -162,12 +170,12 @@ async function cmdServe(flags, withLiveInject = false) {
       console.log(`Injected floating HUD pill into ${res.injected} Antigravity window(s).`);
     } else {
       const clients = detectInstalledClients();
-      console.log('No Antigravity CDP window found on ports 9222/9223/9224/9229/9333.');
+      console.log('No Antigravity CDP window found on ports 9223/9222/9224/9229/9333.');
       if (clients[0]) {
-        const spec = buildLaunchSpec(clients[0], config.cdpPort || 9222);
-        console.log(`Run "agy-hub launch" or start manually:\n  ${spec.command} ${spec.args.map((a) => (a.includes(' ') ? `"${a}"` : a)).join(' ')}`);
+        const spec = buildLaunchSpec(clients[0], config.cdpPort || 9223);
+        console.log(`Run "agy-hud launch" or start manually:\n  ${spec.command} ${spec.args.map((a) => (a.includes(' ') ? `"${a}"` : a)).join(' ')}`);
       }
-      console.log(`Web Hub remains available at ${info.url}`);
+      console.log(`Web HUD remains available at ${info.url}`);
     }
   }
 }
@@ -218,7 +226,7 @@ function cmdConfig(flags) {
     const key = flags.positional[1];
     const val = flags.positional[2];
     if (!key || val === undefined) {
-      console.error('Usage: agy-hub config set <key> <value>  (e.g. alerts.dailyBudgetUsd 15)');
+      console.error('Usage: agy-hud config set <key> <value>  (e.g. alerts.dailyBudgetUsd 15)');
       process.exitCode = 1;
       return;
     }
@@ -251,7 +259,7 @@ function cmdLauncher(flags) {
   if (sub === 'install') {
     const res = installLauncher({
       port: flags.port ?? config.port ?? 3789,
-      cdpPort: flags.cdpPort ?? config.cdpPort ?? 9222
+      cdpPort: flags.cdpPort ?? config.cdpPort ?? 9223
     });
     console.log(JSON.stringify(res, null, 2));
     return;
@@ -267,7 +275,7 @@ function cmdLauncher(flags) {
 function cmdSetup(flags) {
   const config = loadConfig();
   const port = flags.port ?? config.port ?? 3789;
-  const cdpPort = flags.cdpPort ?? config.cdpPort ?? 9222;
+  const cdpPort = flags.cdpPort ?? config.cdpPort ?? 9223;
   const autostart = enableAutostart({ port });
   const launcher = installLauncher({ port, cdpPort });
   console.log(JSON.stringify({ autostart, launcher }, null, 2));

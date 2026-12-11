@@ -137,7 +137,7 @@ function createDashboardServer(options = {}) {
     if (pathname === '/api/health') {
       return sendJson(res, 200, {
         ok: true,
-        name: 'antigravity-hub',
+        name: 'antigravity-hud',
         brainDir,
         sseClients: sseClients.size,
         pid: process.pid
@@ -197,7 +197,7 @@ function createDashboardServer(options = {}) {
         const body = JSON.stringify({ exportedAt: new Date().toISOString(), count: filtered.length, sessions: filtered }, null, 2);
         res.writeHead(200, {
           'Content-Type': 'application/json; charset=utf-8',
-          'Content-Disposition': `attachment; filename="antigravity-hub-${stamp}.json"`,
+          'Content-Disposition': `attachment; filename="antigravity-hud-${stamp}.json"`,
           'Access-Control-Allow-Origin': '*',
           'Cache-Control': 'no-store'
         });
@@ -206,7 +206,7 @@ function createDashboardServer(options = {}) {
       const csv = sessionsToCsv(filtered);
       res.writeHead(200, {
         'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="antigravity-hub-${stamp}.csv"`,
+        'Content-Disposition': `attachment; filename="antigravity-hud-${stamp}.csv"`,
         'Access-Control-Allow-Origin': '*',
         'Cache-Control': 'no-store'
       });

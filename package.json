@@ -1,9 +1,11 @@
 {
-  "name": "antigravity-hub",
-  "version": "0.2.0",
-  "description": "Clean, zero-dependency context, cache, tool bloat & cost hub for Google Antigravity (macOS-first, cross-platform)",
+  "name": "antigravity-hud",
+  "version": "0.3.0",
+  "description": "Clean, zero-dependency context, cache, tool bloat & cost HUD for Google Antigravity (macOS-first, cross-platform)",
   "main": "bin/cli.js",
   "bin": {
+    "antigravity-hud": "./bin/cli.js",
+    "agy-hud": "./bin/cli.js",
     "antigravity-hub": "./bin/cli.js",
     "agy-hub": "./bin/cli.js"
   },
@@ -26,6 +28,7 @@
   "keywords": [
     "antigravity",
     "google-antigravity",
+    "antigravity-hud",
     "antigravity-hub",
     "context-viewer",
     "token-tracker",

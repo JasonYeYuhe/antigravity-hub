@@ -3,10 +3,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 
 const { getAppDataDir, getClientInstallCandidates, buildLaunchSpec, launchAntigravityWithCdp } = require('../src/platform');
+const { findAvailableCdpPort, isAntigravityPageTarget } = require('../src/cdp');
 const { estimateCallCost, getContextWindowForModel } = require('../src/pricing');
 const { loadConfig, saveConfig, setConfigKey, resetConfig } = require('../src/config');
 const {
@@ -238,7 +240,7 @@ test('dashboard server serves health, snapshot, SSE stream, search, export, and 
     assert.equal(healthRes.status, 200);
     const health = await healthRes.json();
     assert.equal(health.ok, true);
-    assert.equal(health.name, 'antigravity-hub');
+    assert.equal(health.name, 'antigravity-hud');
 
     const snapRes = await fetch(`${info.url}/api/snapshot`);
     assert.equal(snapRes.status, 200);
@@ -283,15 +285,16 @@ test('dashboard server serves health, snapshot, SSE stream, search, export, and 
     const htmlRes = await fetch(`${info.url}/`);
     assert.equal(htmlRes.status, 200);
     const html = await htmlRes.text();
-    assert.ok(html.includes('Antigravity Hub'));
+    assert.ok(html.includes('Antigravity HUD'));
   } finally {
     await srv.stop();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
-test('injector builds draggable SSE Shadow DOM HUD pill and cleans up legacy host', () => {
+test('injector builds draggable SSE Shadow DOM HUD pill and cleans up legacy hosts', () => {
   const script = buildFloatingPillScript('http://127.0.0.1:3789');
+  assert.ok(script.includes('ag-hud-pill-host'));
   assert.ok(script.includes('ag-hub-pill-host'));
   assert.ok(script.includes('ag-good-ui-pill-host'));
   assert.ok(script.includes('attachShadow'));
@@ -321,18 +324,22 @@ test('cache advisor computes TTL warmth and detects model switches', () => {
   assert.ok(health.tips.some((t) => t.id === 'high_context'));
 });
 
-test('autostart creates new Antigravity Hub config and cleans up legacy antigravity-good-ui files (dryRun)', () => {
-  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hub-autostart-'));
+test('autostart creates new Antigravity HUD config and cleans up legacy antigravity-hub & antigravity-good-ui files (dryRun)', () => {
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hud-autostart-'));
   try {
     for (const platform of ['darwin', 'win32', 'linux']) {
-      const legacyPath = getAutostartConfigPath(platform, tmpHome, {}, LEGACY_LABELS[0]);
-      fs.mkdirSync(path.dirname(legacyPath), { recursive: true });
-      fs.writeFileSync(legacyPath, 'legacy', 'utf8');
+      const legacyPaths = LEGACY_LABELS.map((lbl) => getAutostartConfigPath(platform, tmpHome, {}, lbl));
+      for (const lp of legacyPaths) {
+        fs.mkdirSync(path.dirname(lp), { recursive: true });
+        fs.writeFileSync(lp, 'legacy', 'utf8');
+      }
 
       const enabled = enableAutostart({ platform, homeDir: tmpHome, dryRun: true, port: 3789 });
       assert.equal(enabled.enabled, true);
       assert.ok(fs.existsSync(enabled.configPath));
-      assert.equal(fs.existsSync(legacyPath), false);
+      for (const lp of legacyPaths) {
+        assert.equal(fs.existsSync(lp), false);
+      }
       assert.equal(getAutostartStatus({ platform, homeDir: tmpHome }).enabled, true);
 
       const disabled = disableAutostart({ platform, homeDir: tmpHome, dryRun: true });
@@ -344,21 +351,30 @@ test('autostart creates new Antigravity Hub config and cleans up legacy antigrav
   }
 });
 
-test('launcher installs and uninstalls cleanly on macOS, Windows, and Linux', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hub-launcher-'));
+test('launcher installs Antigravity HUD, cleans up legacy Hub/Good UI launchers, and uninstalls cleanly', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hud-launcher-'));
   try {
     for (const platform of ['darwin', 'win32', 'linux']) {
       const appDir = path.join(tmpDir, platform);
+      fs.mkdirSync(appDir, { recursive: true });
+      if (platform === 'darwin') {
+        fs.mkdirSync(path.join(appDir, 'Antigravity Hub.app'), { recursive: true });
+        fs.mkdirSync(path.join(appDir, 'Antigravity Good UI.app'), { recursive: true });
+      }
       const installed = installLauncher({
         platform,
         homeDir: tmpDir,
         appDir,
         port: 3789,
-        cdpPort: 9222,
+        cdpPort: 9223,
         clientPath: '/Applications/Antigravity.app'
       });
       assert.equal(installed.installed, true);
       assert.ok(fs.existsSync(installed.launcherPath));
+      if (platform === 'darwin') {
+        assert.equal(fs.existsSync(path.join(appDir, 'Antigravity Hub.app')), false);
+        assert.equal(fs.existsSync(path.join(appDir, 'Antigravity Good UI.app')), false);
+      }
       assert.equal(getLauncherStatus({ platform, homeDir: tmpDir, appDir }).installed, true);
 
       const removed = uninstallLauncher({ platform, homeDir: tmpDir, appDir });
@@ -367,6 +383,28 @@ test('launcher installs and uninstalls cleanly on macOS, Windows, and Linux', ()
     }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('cdp findAvailableCdpPort skips occupied ports and target filter ignores Chrome web tabs', async () => {
+  const blocker = net.createServer();
+  await new Promise((resolve) => blocker.listen(0, '127.0.0.1', resolve));
+  const occupiedPort = blocker.address().port;
+
+  try {
+    const picked = await findAvailableCdpPort(occupiedPort, [occupiedPort, occupiedPort + 1, occupiedPort + 2]);
+    assert.notEqual(picked, occupiedPort);
+
+    assert.equal(
+      isAntigravityPageTarget({ type: 'page', title: 'Google', url: 'https://www.google.com/', webSocketDebuggerUrl: 'ws://127.0.0.1:9222/1' }),
+      false
+    );
+    assert.equal(
+      isAntigravityPageTarget({ type: 'page', title: 'Antigravity', url: 'file:///Applications/Antigravity.app/index.html', webSocketDebuggerUrl: 'ws://127.0.0.1:9223/1' }),
+      true
+    );
+  } finally {
+    await new Promise((resolve) => blocker.close(resolve));
   }
 });
 
